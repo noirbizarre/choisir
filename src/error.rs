@@ -1,30 +1,51 @@
-//! The error type, and the diagnostics it renders to.
-//!
-//! `thiserror` defines them, `miette` renders them. A diagnostic must carry the
-//! two things the user does not already know: what specifically failed, and
-//! what to do about it.
-
+//! Actionable selection diagnostics.
 use miette::Diagnostic;
 use thiserror::Error;
 
-/// The crate's result type.
+/// Result returned by selection widgets.
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Everything that can go wrong.
-///
-/// Diagnostic codes are `choisir::<module>::<kind>`. A code is a public
-/// identifier users grep for, so renaming one is a breaking change.
+/// Selection failures. Cancellation is optional with `interact_opt`.
 #[derive(Debug, Error, Diagnostic)]
 #[non_exhaustive]
 pub enum Error {
-    /// Reading or writing a file failed.
-    #[error("failed to access `{path}`")]
-    #[diagnostic(code(choisir::error::io))]
-    Io {
-        /// The path that could not be accessed.
-        path: String,
-        /// Why.
-        #[source]
-        source: std::io::Error,
-    },
+    /// There are no options to display.
+    #[error("the selection has no options")]
+    #[diagnostic(code(choisir::selection::empty), help("Add at least one item."))]
+    Empty,
+    /// The builder configuration cannot be satisfied.
+    #[error("invalid selection configuration: {0}")]
+    #[diagnostic(
+        code(choisir::selection::configuration),
+        help("Check original item indices and selection bounds.")
+    )]
+    Configuration(String),
+    /// The user cancelled.
+    #[error("selection cancelled")]
+    #[diagnostic(
+        code(choisir::selection::cancelled),
+        help("Retry the prompt or use interact_opt to handle cancellation.")
+    )]
+    Cancelled,
+    /// Interactive input requires a terminal.
+    #[error("selection output is not an interactive terminal")]
+    #[diagnostic(
+        code(choisir::terminal::unattended),
+        help("Run in a terminal, or pass an attended console::Term to interact_on.")
+    )]
+    NotTerminal,
+    /// Reading, writing or restoring the terminal failed.
+    #[error("terminal interaction failed: {0}")]
+    #[diagnostic(
+        code(choisir::error::io),
+        help("Check terminal availability and retry.")
+    )]
+    Io(#[from] std::io::Error),
+    /// A custom Dialoguer theme could not format a frame.
+    #[error("Dialoguer theme formatting failed")]
+    #[diagnostic(
+        code(choisir::terminal::theme),
+        help("Check the custom Theme implementation.")
+    )]
+    Theme(#[from] std::fmt::Error),
 }

@@ -18,20 +18,148 @@
 
 ---
 
-<!-- One paragraph: what this does and why it exists. Lead with the problem, -->
-<!-- not the implementation. -->
+**choisir** adds typed, searchable single and multiple selections to the [dialoguer](https://github.com/console-rs/dialoguer) ecosystem.
+Give each owned value an independent label and optional description.
+No `Clone` or `Display` implementation required.
+
+Use **choisir** for advanced selection, **dialoguer** for Confirm, Input, Password and themes,
+and **console** for terminal capabilities.
+
+![Typeahead single selection](docs/assets/select.gif)
+
+![Multiple selection and global inversion through a filter](docs/assets/multi-select.gif)
+
+![Selection constraints](docs/assets/constraints.gif)
 
 ## Installation
 
 ```bash
 cargo add choisir
+# Optional fuzzy search:
+cargo add choisir --features fuzzy
 ```
+
+Rust **1.89+**, edition 2024. No default features. The `fuzzy` feature adds
+[Frizbee](https://github.com/saghen/frizbee) (crate name `frizbee`); without it Frizbee is not compiled.
+Dialoguer's `fuzzy-select` feature and `fuzzy-matcher` are not used.
 
 ## Usage
 
 ```rust
-choisir::run()?;
+use choisir::{MultiSelect, SearchMode, Select};
+
+fn main() -> choisir::Result<()> {
+    let port = Select::new()
+        .with_prompt("Listen on")
+        .item_with_description(8080_u16, "Development", "Local HTTP")
+        .item_with_description(443, "Production", "Public HTTPS")
+        .default(0)
+        .search(SearchMode::Typeahead)
+        .interact()?;
+
+    let checks = MultiSelect::new()
+        .with_prompt("Checks to run")
+        .items([("fmt", "Formatting"), ("lint", "Clippy"), ("test", "Tests")])
+        .defaults(&[0, 2])
+        .min(1)
+        .max(2)
+        .interact()?;
+
+    println!("Port: {port}; checks: {checks:?}");
+    Ok(())
+}
 ```
+
+Builders consume `self`; interactions move values out without cloning. Defaults use **zero-based original
+input indices**. Multiple selections are always returned in original input order, regardless of search ranking.
+Preselected indices may repeat. Preselection below the minimum is allowed; above the maximum is an error.
+
+### Search
+
+| Mode | Behavior |
+| --- | --- |
+| `SearchMode::Disabled` | Default; printable text is ignored. |
+| `SearchMode::Typeahead` | Case-insensitive contiguous substring matching, input order. |
+| `SearchMode::Fuzzy` | Requires `fuzzy`; Frizbee ranks matches by score, ties use input order. |
+
+Text immediately edits the query; there is no activation key or query-language syntax. Labels are searched;
+descriptions are contextual information only. Clearing a query restores input order. Filtering never discards
+checked state. The highlighted original item stays highlighted if still present in the results.
+
+### Keyboard
+
+| Key | Select | MultiSelect |
+| --- | --- | --- |
+| Up / Down | Navigate, wrapping | Navigate, wrapping |
+| Enter | Confirm highlighted item | Confirm if constraints are satisfied |
+| Printable characters | Search when enabled | Search when enabled, except Space |
+| Backspace | Remove last query character | Remove last query character |
+| Escape | Clear query; cancel if empty | Clear query; cancel if empty |
+| Ctrl+C | Cancel | Cancel |
+| Space | Query text when searching | Toggle highlighted item |
+| Ctrl+A / Home | Ignored | Invert **all** items, including hidden results |
+
+Home is an inversion alias because console reports Ctrl+A as Home on Unix. Tab/Ctrl+I has no binding.
+MultiSelect reserves Space for selection, so its search query cannot contain spaces.
+
+### Constraints and cancellation
+
+MultiSelect shows a global selection counter, green when valid and red otherwise. An unmet constraint shows a
+red error message beside the counter, which disappears once the count is valid. Space cannot add beyond the maximum,
+but can always deselect. Inversion is a true global complement, so it can temporarily exceed the maximum;
+feedback explains the problem, and Enter is blocked until the count is valid. With no search results,
+MultiSelect still supports inversion and confirmation of existing valid selections.
+
+`interact()` reports cancellation as `Error::Cancelled`. Use `interact_opt()` for `Ok(None)` instead.
+An empty option list, invalid original indices, impossible bounds or excessive preselection are configuration
+errors, checked before opening a terminal. Terminal and custom-theme failures are typed errors implementing
+`miette::Diagnostic` with recovery hints.
+
+### Dialoguer themes and terminals
+
+Pass any `&dyn dialoguer::theme::Theme` with `.with_theme(&theme)`; the default is `SimpleTheme`.
+choisir uses Dialoguer 0.12 and console 0.16. The standard select/multiselect theme hooks format prompts,
+options, errors and final answers; descriptions, search feedback and help use choisir's compact default layout.
+See `dialoguer_confirm` for custom Confirm labels beside a choisir widget.
+
+Interaction uses stderr by default. `interact_on(&console::Term)` and `interact_on_opt` support another terminal.
+Unattended terminals return an error. Lists scroll within terminal height; labels/descriptions are sanitized
+and truncated to available display width. Resizing is reflected on the next keypress. In very small terminals,
+contextual rows are omitted to keep the highlighted option visible.
+
+## Examples
+
+Run any example through mise (including fuzzy examples), or build them all:
+
+```bash
+mise run example select_typeahead
+mise run example multi_select_fuzzy
+mise run example --help
+mise run examples:build
+```
+
+Cargo's native example commands also work:
+
+```bash
+cargo run --example select_basic
+cargo run --example select_typed
+cargo run --example select_typeahead
+cargo run --example select_fuzzy --features fuzzy
+cargo run --example multi_select_basic
+cargo run --example multi_select_preselected
+cargo run --example multi_select_constraints
+cargo run --example multi_select_fuzzy --features fuzzy
+cargo run --example multi_select_invert
+cargo run --example dialoguer_confirm
+```
+
+## Visual documentation
+
+The GIFs record the actual Cargo examples using deterministic
+[VHS tapes](docs/vhs). VHS is optional and is not needed for builds or tests.
+Run `mise run demos` to regenerate all GIFs, or `mise run demo constraints` to regenerate one.
+mise provides VHS as a task-local tool.
+See [regeneration instructions](CONTRIBUTING.md#terminal-recordings) for prerequisites and commands.
 
 ## Contributing
 

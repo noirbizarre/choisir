@@ -1,34 +1,35 @@
-//! A toolkit for interactive terminal choices, built on Dialoguer.
+//! Typed terminal selections that complement Dialoguer.
 //!
-//! Add the crate-level overview here: what the library offers and a short
-//! usage example, which `cargo test` then runs as a doc test.
+//! Values need neither `Clone` nor `Display`: labels and descriptions are independent.
+//! Standard prompts belong to Dialoguer; progress belongs to the consuming application.
+//!
+//! ```no_run
+//! use choisir::{Select, SearchMode};
+//! let port = Select::new().with_prompt("Port")
+//!     .item(8080_u16, "Development").item(443, "Production")
+//!     .search(SearchMode::Typeahead).interact()?;
+//! # Ok::<(), choisir::Error>(())
+//! ```
+//!
+//! Search is disabled by default. Enable Cargo feature `fuzzy` for Frizbee matching.
+//! Up/Down wrap; Enter confirms. Escape clears a query, then cancels; Ctrl+C cancels.
+//! MultiSelect reserves Space for toggling and Ctrl+A for global inversion (Home is
+//! an alias because console cannot distinguish them on Unix). Tab/Ctrl+I is ignored.
+//! Search matches labels only. MultiSelect cannot insert spaces into its query.
+//! `interact_opt` reports cancellation as `None`; `interact` returns [`Error::Cancelled`].
 
-// miette's `Diagnostic` payloads carry source text and spans, which puts most
-// error variants past clippy's 128-byte `Result` threshold. The lint is right
-// about the cost and wrong about the trade: a large error that says what to do
-// beats a small one that does not.
-#![allow(clippy::result_large_err)]
 #![warn(missing_docs)]
 
 pub mod error;
+mod interaction;
+mod keyboard;
+mod render;
+mod state;
+mod widgets;
 
 pub use error::{Error, Result};
-
-/// Run the thing.
-///
-/// # Errors
-///
-/// Returns [`Error`] when there is nothing to do.
-pub fn run() -> Result<()> {
-    Ok(())
-}
+pub use state::SearchMode;
+pub use widgets::{MultiSelect, Select};
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn running_with_nothing_to_do_succeeds() {
-        assert!(run().is_ok());
-    }
-}
+mod tests;

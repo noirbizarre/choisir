@@ -4,24 +4,32 @@ Notes for anyone — human or otherwise — changing this repository.
 
 ## What this project is
 
-A toolkit for interactive terminal choices, built on Dialoguer.
-
-<!-- Replace this with the one paragraph that, if someone read only it, would -->
-<!-- stop them proposing the wrong thing. Then list the invariants below.     -->
+Typed single and multiple terminal selections that complement Dialoguer. Dialoguer owns standard prompts and
+themes; console owns terminal primitives. Keep selection state independent of filtering and rendering, and
+keep Frizbee behind the optional `fuzzy` feature. This is not a general-purpose terminal UI framework.
 
 ## Non-negotiable invariants
 
 Each of these should be enforced by a hook or a test. An invariant nothing
 checks is a comment, and it will be violated.
 
-<!-- 1. **...** — enforced by `tests/....rs`. -->
+1. **Values need no Clone or Display bounds** — enforced by `tests/public_api.rs` and widget extraction tests.
+2. **Multiple results follow original input order** — enforced by the extraction tests in `src/widgets.rs`.
+3. **Filtering preserves identity and global inversion includes hidden options** — enforced by `src/tests.rs`.
+4. **Key decoding is centralized and ignores Tab/Ctrl+I** — enforced by the keyboard tests in `src/tests.rs`.
 
 ## Layout
 
 ```text
 src/
-├── lib.rs      the library surface
-└── error.rs    the crate's error type
+├── lib.rs          public exports and crate documentation
+├── widgets.rs      consuming typed builders and value extraction
+├── state.rs        option identity, filtering, navigation and constraints
+├── keyboard.rs     key-to-action mapping
+├── render.rs       Dialoguer-themed frame construction
+├── interaction.rs  console event loop and cleanup
+├── error.rs        typed actionable diagnostics
+└── tests.rs        deterministic state, keyboard and layout tests
 ```
 
 There is no binary. Anything `pub` in `lib.rs` is public API, so keep the

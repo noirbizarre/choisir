@@ -115,7 +115,7 @@ run = "actionlint .github/workflows/*.yaml"
 description = "Lint all project Markdown"
 # Install the native binary only for this task; keep its version aligned with
 # the rumdl pre-commit hook in prek.toml.
-tools = { rumdl = "0.3.2" }
+tools = { rumdl = "latest" }
 # The shared rumdl config excludes the generated root CHANGELOG.md.
 run = "rumdl check ."
 
@@ -186,3 +186,41 @@ run = [
 # Add your own tasks below this line and global tools between the tools markers.
 # Group related project tasks here; the template owns the sections above.
 # Git's 3-way merge preserves project additions across template merges.
+
+[tasks.example]
+description = "Run an interactive Cargo example (fuzzy search enabled)"
+# Prompts need the terminal itself rather than mise's captured output streams.
+interactive = true
+usage = '''
+arg "<name>" help="Example to run" {
+  choices run="ls examples | grep .rs | sed 's/\\.rs//'"
+}
+'''
+run = 'cargo run --all-features --example "${usage_name?}"'
+
+[tasks."examples:build"]
+description = "Build all Cargo examples, including fuzzy search"
+run = "cargo build --examples --all-features"
+
+[tasks."demos:validate"]
+description = "Validate the VHS demo tapes without recording"
+# Recording tools stay task-local so ordinary development and CI do not install VHS.
+tools = { vhs = "0.12.1" }
+run = "vhs validate 'docs/vhs/*.tape'"
+
+[tasks.demo]
+description = "Regenerate one VHS demo GIF"
+depends = ["examples:build", "demos:validate"]
+tools = { vhs = "0.12.1" }
+usage = '''
+arg "<name>" help="Demo to record" {
+  choices run="ls docs/vhs | grep .tape | sed 's/\\.tape//'"
+}
+'''
+run = 'vhs "docs/vhs/${usage_name?}.tape"'
+
+[tasks.demos]
+description = "Regenerate all VHS demo GIFs"
+depends = ["examples:build", "demos:validate"]
+tools = { vhs = "0.12.1" }
+run = "for tape in docs/vhs/*.tape; do vhs $tape; done"

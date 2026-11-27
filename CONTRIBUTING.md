@@ -278,3 +278,40 @@ have project-specific section markers. Add below them, or put global mise
 tools between the begin/end project-specific tools markers. Git's 3-way merge
 then preserves your additions across updates. A fix that belongs to every
 project belongs in the template, not here.
+
+## Selection-specific validation
+
+The `fuzzy` feature must remain optional. Alongside the normal Rust checks, use:
+
+```bash
+mise exec -- cargo test --all-targets --no-default-features
+mise exec -- cargo test --all-targets --no-default-features --features fuzzy
+mise exec -- cargo test --doc --all-features
+mise exec -- cargo doc --no-deps --all-features
+mise exec -- cargo tree --no-default-features -e normal
+```
+
+The last command must not include Frizbee, fuzzy-matcher or Indicatif. All-target testing compiles the
+examples, including fuzzy examples when enabled. State transitions, key decoding and frame layout have
+deterministic unit tests; public API tests do not require a real terminal.
+
+## Terminal recordings
+
+mise installs [VHS](https://github.com/charmbracelet/vhs) 0.12.1 automatically for recording and tape-validation
+tasks. Install ttyd, FFmpeg and a Chromium-compatible browser separately. The recordings use DejaVu Sans Mono
+and were generated with ttyd 1.7.7. These tools are entirely optional. Run from the repository root:
+
+```bash
+mise run demos:validate       # Parse the tapes without recording
+mise run demos                # Build examples, validate tapes and regenerate all GIFs
+mise run demo constraints     # Build examples, validate tapes and regenerate one GIF
+```
+
+Demo names are `select`, `multi-select` and `constraints`. Both recording tasks build all examples with fuzzy
+search enabled before recording. Use `mise run examples:build` to build examples on their own, and
+`mise run example <name>` to run any example interactively; `mise run example --help` lists the available names.
+
+The tapes launch prebuilt Cargo examples, use fixed 90-column, 18-row terminals, and hide shell setup.
+Output GIFs live in `docs/assets/` and are referenced directly by the README. Review the generated images
+whenever changing interaction or rendering. If browser discovery fails, set `VHS_BROWSER_PATH` to your
+Chromium executable. Do not add VHS to normal builds or required CI.

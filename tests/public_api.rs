@@ -1,0 +1,83 @@
+use choisir::{Error, MultiSelect, SearchMode, Select};
+use dialoguer::theme::Theme;
+
+struct CustomTheme;
+impl Theme for CustomTheme {}
+struct OwnedValue;
+
+#[test]
+fn public_builders_accept_values_without_clone_or_display() {
+    let theme = CustomTheme;
+    let _ = Select::new()
+        .with_theme(&theme)
+        .with_prompt("Pick")
+        .item(OwnedValue, "Label")
+        .item_with_description(OwnedValue, "Another", "Description")
+        .default(1)
+        .search(SearchMode::Typeahead);
+    let _ = MultiSelect::new()
+        .with_theme(&theme)
+        .items([(OwnedValue, "One"), (OwnedValue, "Two")])
+        .defaults(&[0])
+        .min(1)
+        .max(2);
+}
+
+#[test]
+fn empty_widgets_fail_without_opening_a_terminal() {
+    assert!(matches!(Select::<()>::new().interact(), Err(Error::Empty)));
+    assert!(matches!(
+        MultiSelect::<()>::new().interact_opt(),
+        Err(Error::Empty)
+    ));
+}
+
+#[test]
+fn invalid_defaults_fail_before_terminal_attendance_checks() {
+    assert!(matches!(
+        Select::new().item(1, "One").default(3).interact(),
+        Err(Error::Configuration(_))
+    ));
+    assert!(matches!(
+        MultiSelect::new().item(1, "One").defaults(&[3]).interact(),
+        Err(Error::Configuration(_))
+    ));
+}
+
+#[test]
+fn impossible_limits_and_excessive_preselection_have_actionable_errors() {
+    let error = MultiSelect::new()
+        .item(1, "One")
+        .min(2)
+        .interact()
+        .unwrap_err();
+    assert!(matches!(error, Error::Configuration(_)));
+    assert!(miette::Diagnostic::help(&error).is_some());
+    assert!(matches!(
+        MultiSelect::new()
+            .item(1, "One")
+            .defaults(&[0])
+            .max(0)
+            .interact(),
+        Err(Error::Configuration(_))
+    ));
+}
+
+#[test]
+fn unattended_terminals_are_rejected_instead_of_spinning() {
+    let term = console::Term::stdout();
+    // This also remains safe when the test suite is invoked from a real terminal.
+    if !term.is_term() {
+        assert!(matches!(
+            Select::new().item(OwnedValue, "One").interact_on_opt(&term),
+            Err(Error::NotTerminal)
+        ));
+    }
+}
+
+#[cfg(feature = "fuzzy")]
+#[test]
+fn fuzzy_search_is_available_through_the_same_public_widgets() {
+    let _ = Select::new().item(1, "One").search(SearchMode::Fuzzy);
+    let _ = MultiSelect::new().item(1, "One").search(SearchMode::Fuzzy);
+}
