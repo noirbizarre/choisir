@@ -2,6 +2,9 @@
 //!
 //! [`MinimalTheme`] is choisir's default. Its styles are configurable independently;
 //! applications can also supply any other Dialoguer theme with `with_theme`.
+//! For partial label coloring, set `selected_label_style` to `Style::new()` and
+//! override Dialoguer's item hook to format individual parts before delegating
+//! the finished label to this preset. Inline console styles are retained.
 //!
 //! ```no_run
 //! use choisir::{MultiSelect, theme::MinimalTheme};

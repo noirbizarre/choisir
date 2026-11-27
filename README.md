@@ -157,6 +157,35 @@ choisir uses Dialoguer 0.12 and console 0.16. The standard select/multiselect th
 options, errors and final answers; descriptions, match highlighting and help use choisir's compact default layout.
 See `dialoguer_confirm` for custom Confirm labels beside a choisir widget.
 
+#### Custom label formatting
+
+For different colors, change MinimalTheme's style fields. For different formatting within a label, implement
+Dialoguer's `Theme` item hooks and delegate the finished label to a wrapped MinimalTheme. The
+[`custom_theme` example](examples/custom_theme.rs) colors only a checked service's name green; its annotation
+stays neutral, dim and italic, while the preset supplies the yellow focus marker and styled checkbox.
+
+Set the wrapped theme's base label styles to neutral so it does not color the whole label:
+
+```rust
+use choisir::theme::MinimalTheme;
+
+let base = MinimalTheme {
+    selected_label_style: console::Style::new(),
+    unselected_label_style: console::Style::new(),
+    ..Default::default()
+};
+```
+
+Apply custom formatting **inside the Theme hook**: option labels are sanitized before being passed to the theme.
+Formatting created by the hook is preserved, including inline console styles. Explicitly delegate prompt and
+answer-summary hooks too; implementing Theme for a wrapper does not automatically forward its methods.
+
+```bash
+mise run example custom_theme
+```
+
+#### Terminal interaction
+
 Interaction uses stderr by default. `interact_on(&console::Term)` and `interact_on_opt` support another terminal.
 Unattended terminals return an error. Lists scroll within terminal height; labels/descriptions are sanitized
 and truncated to available display width. Resizing is reflected on the next keypress. In very small terminals,
@@ -187,6 +216,7 @@ cargo run --example multi_select_fuzzy --features fuzzy
 cargo run --example multi_select_invert
 cargo run --example dialoguer_confirm
 cargo run --example minimal_theme
+cargo run --example custom_theme
 ```
 
 ### Counter modes
