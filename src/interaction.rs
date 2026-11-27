@@ -1,5 +1,5 @@
 use crate::{
-    Error, Result, keyboard, render,
+    CounterPosition, Error, Result, keyboard, render,
     state::{Item, Outcome, State},
 };
 use console::{Key, Term};
@@ -38,6 +38,7 @@ pub(crate) fn run<T>(
     state: &mut State,
     prompt: &str,
     theme: &dyn Theme,
+    counter: CounterPosition,
 ) -> Result<bool> {
     if !term.is_term() {
         return Err(Error::NotTerminal);
@@ -54,7 +55,15 @@ pub(crate) fn run<T>(
         || Ok(term.read_key_raw()?),
         |state| {
             let (rows, cols) = term.size();
-            let frame = render::frame(items, state, prompt, theme, rows as usize, cols as usize)?;
+            let frame = render::frame(
+                items,
+                state,
+                prompt,
+                theme,
+                rows as usize,
+                cols as usize,
+                counter,
+            )?;
             term.flush()?;
             term.clear_last_lines(previous)?;
             previous = 0;

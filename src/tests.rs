@@ -277,54 +277,64 @@ fn descriptions_do_not_participate_in_matching() {
 }
 
 #[test]
-fn frames_show_constraints_query_descriptions_and_validation_feedback() {
+fn frames_show_only_constraint_errors_without_a_search_row_or_default_counter() {
     let mut options = items();
     options[0].description = Some("Context".into());
     let mut s = state(true);
     s.min = 2;
     s.max = 3;
-    let frame = render::frame(&options, &s, "Packages", &SimpleTheme, 24, 100)
-        .unwrap()
-        .join("\n");
-    for text in [
+    let frame = render::frame(
+        &options,
+        &s,
         "Packages",
-        "Context",
-        "0/3 selected",
-        "at least 2",
-        "Search:",
-        "Ctrl+A",
-    ] {
+        &SimpleTheme,
+        24,
+        100,
+        crate::CounterPosition::None,
+    )
+    .unwrap()
+    .join("\n");
+    for text in ["Packages", "Context", "at least 2", "Ctrl+A"] {
         assert!(frame.contains(text), "{frame}");
     }
     assert!(!frame.contains("up to 3"));
-    assert!(
-        frame
-            .lines()
-            .any(|line| line.contains("0/3 selected") && line.contains("Select at least 2"))
-    );
+    assert!(!frame.contains("/3") && !frame.contains("Search:"));
+    assert!(frame.find("Delta").unwrap() < frame.find("Select at least 2").unwrap());
+    assert!(frame.find("Select at least 2").unwrap() < frame.find("Ctrl+A").unwrap());
     s.apply(Action::Toggle, &options);
     s.apply(Action::Move(1), &options);
     s.apply(Action::Toggle, &options);
-    let frame = render::frame(&options, &s, "Packages", &SimpleTheme, 24, 100)
-        .unwrap()
-        .join("\n");
-    assert!(frame.contains("2/3 selected"));
+    let frame = render::frame(
+        &options,
+        &s,
+        "Packages",
+        &SimpleTheme,
+        24,
+        100,
+        crate::CounterPosition::None,
+    )
+    .unwrap()
+    .join("\n");
+    assert!(!frame.contains("/3"));
     assert!(!frame.contains("Select at least") && !frame.contains("Select up to"));
 
     s.apply(Action::Toggle, &options);
     s.apply(Action::Move(-1), &options);
     s.apply(Action::Toggle, &options);
     s.apply(Action::Invert, &options);
-    let frame = render::frame(&options, &s, "Packages", &SimpleTheme, 24, 100)
-        .unwrap()
-        .join("\n");
-    assert!(frame.contains("4/3 selected"));
+    let frame = render::frame(
+        &options,
+        &s,
+        "Packages",
+        &SimpleTheme,
+        24,
+        100,
+        crate::CounterPosition::None,
+    )
+    .unwrap()
+    .join("\n");
+    assert!(!frame.contains("/3"));
     assert!(frame.contains("Select up to 3"));
-    assert!(
-        frame
-            .lines()
-            .any(|line| line.contains("4/3 selected") && line.contains("Select up to 3"))
-    );
     assert!(!frame.contains("Select at least"));
 }
 
@@ -332,11 +342,76 @@ fn frames_show_constraints_query_descriptions_and_validation_feedback() {
 fn a_scrolling_frame_keeps_the_active_item_visible() {
     let mut s = state(false);
     s.active = Some(3);
-    let frame = render::frame(&items(), &s, "Pick", &SimpleTheme, 6, 80)
-        .unwrap()
-        .join("\n");
+    let frame = render::frame(
+        &items(),
+        &s,
+        "Pick",
+        &SimpleTheme,
+        5,
+        80,
+        crate::CounterPosition::None,
+    )
+    .unwrap()
+    .join("\n");
     assert!(frame.contains("Delta"));
     assert!(!frame.contains("Alpha"));
+}
+
+#[test]
+fn counters_are_inline_with_either_the_question_or_the_keybindings() {
+    for position in [
+        crate::CounterPosition::Prompt,
+        crate::CounterPosition::Footer,
+    ] {
+        let mut s = state(true);
+        s.apply(Action::Toggle, &items());
+        let frame =
+            render::frame(&items(), &s, "Packages", &SimpleTheme, 24, 140, position).unwrap();
+        let counter = frame.iter().find(|line| line.contains("1/4")).unwrap();
+        if position == crate::CounterPosition::Prompt {
+            assert!(counter.starts_with("Packages:"));
+        } else {
+            assert!(counter.starts_with("1/4"));
+            assert!(counter.contains("↑↓"));
+            assert!(counter.find("1/4").unwrap() < counter.find("↑↓").unwrap());
+        }
+        assert_eq!(frame.iter().filter(|line| line.contains("1/4")).count(), 1);
+    }
+}
+
+#[test]
+fn option_rows_have_one_extra_leading_space() {
+    let s = state(false);
+    let frame = render::frame(
+        &items(),
+        &s,
+        "Packages",
+        &SimpleTheme,
+        24,
+        80,
+        crate::CounterPosition::None,
+    )
+    .unwrap();
+    assert_eq!(frame[1], " > Alpha");
+    assert!(frame.iter().any(|line| line == "   Beta"));
+}
+
+#[test]
+fn a_footer_counter_keeps_the_last_binding_readable_at_ninety_columns() {
+    let frame = render::frame(
+        &items(),
+        &state(true),
+        "Packages",
+        &SimpleTheme,
+        24,
+        90,
+        crate::CounterPosition::Footer,
+    )
+    .unwrap();
+    let footer = console::strip_ansi_codes(frame.last().unwrap());
+    assert!(footer.starts_with("0/4"));
+    assert!(!footer.contains("selected"));
+    assert!(footer.ends_with("Esc clear/cancel"));
 }
 
 #[test]
@@ -352,6 +427,7 @@ fn frames_stay_within_tiny_terminal_geometry() {
                 &SimpleTheme,
                 rows,
                 cols,
+                crate::CounterPosition::None,
             )
             .unwrap();
             assert!(frame.len() <= rows.saturating_sub(1).max(1));
@@ -370,10 +446,18 @@ fn a_no_results_frame_explains_the_empty_view() {
     let mut s = state(false);
     type_query(&mut s, "zzz");
     assert!(
-        render::frame(&items(), &s, "", &SimpleTheme, 24, 80)
-            .unwrap()
-            .join("\n")
-            .contains("No matching options")
+        render::frame(
+            &items(),
+            &s,
+            "",
+            &SimpleTheme,
+            24,
+            80,
+            crate::CounterPosition::None
+        )
+        .unwrap()
+        .join("\n")
+        .contains("No matching options")
     );
 }
 
@@ -410,7 +494,16 @@ fn multiline_theme_output_is_budgeted_and_only_the_viewport_is_formatted() {
         }
     }
     let theme = MultilineTheme(std::cell::Cell::new(0));
-    let frame = render::frame(&items(), &state(false), "Pick", &theme, 6, 80).unwrap();
+    let frame = render::frame(
+        &items(),
+        &state(false),
+        "Pick",
+        &theme,
+        6,
+        80,
+        crate::CounterPosition::None,
+    )
+    .unwrap();
     assert!(frame.len() <= 5);
     assert!(frame.join("\n").contains("> Alpha"));
     assert!(theme.0.get() < items().len());
@@ -419,7 +512,15 @@ fn multiline_theme_output_is_budgeted_and_only_the_viewport_is_formatted() {
 #[test]
 fn custom_theme_failures_remain_typed_errors() {
     assert!(matches!(
-        render::frame(&items(), &state(false), "", &BrokenTheme, 24, 80),
+        render::frame(
+            &items(),
+            &state(false),
+            "",
+            &BrokenTheme,
+            24,
+            80,
+            crate::CounterPosition::None
+        ),
         Err(Error::Theme(_))
     ));
 }

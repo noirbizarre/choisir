@@ -1,5 +1,5 @@
 use crate::{
-    Error, Result, SearchMode, interaction,
+    CounterPosition, Error, Result, SearchMode, interaction,
     state::{Item, State, validate},
 };
 use console::Term;
@@ -14,6 +14,7 @@ struct Options<'a, T> {
     defaults: Vec<usize>,
     min: usize,
     max: usize,
+    counter: CounterPosition,
 }
 
 impl<T> Default for Options<'_, T> {
@@ -27,6 +28,7 @@ impl<T> Default for Options<'_, T> {
             defaults: Vec::new(),
             min: 0,
             max: usize::MAX,
+            counter: CounterPosition::None,
         }
     }
 }
@@ -43,6 +45,7 @@ pub struct Select<'a, T> {
 /// By default nothing is checked and zero selections are allowed. Space toggles
 /// the highlight; Ctrl+A (also Home on Unix) inverts every option, including hidden
 /// results. Inversion may exceed the maximum, but confirmation then requires correction.
+/// The counter is hidden by default; [`Self::counter`] places it beside the prompt or in the footer.
 ///
 /// ```no_run
 /// use choisir::MultiSelect;
@@ -116,6 +119,7 @@ macro_rules! shared {
                 self
             }
             /// Choose disabled, substring typeahead, or feature-gated fuzzy search.
+            /// Matches are highlighted in yellow; there is no separate search field.
             pub fn search(mut self, search: SearchMode) -> Self {
                 self.options.search = search;
                 self
@@ -161,7 +165,7 @@ macro_rules! shared {
                     o.max.min(o.items.len()),
                     o.default,
                 );
-                if !interaction::run(term, &o.items, &mut state, &o.prompt, o.theme)? {
+                if !interaction::run(term, &o.items, &mut state, &o.prompt, o.theme, o.counter)? {
                     return Ok(None);
                 }
                 Ok(Some(Self::extract(o.items, &state)))
@@ -191,6 +195,12 @@ impl<T> Select<'_, T> {
     }
 }
 impl<T> MultiSelect<'_, T> {
+    /// Choose a counter beside the question, before footer keybindings, or hidden (default).
+    /// Constraint errors remain visible regardless of placement.
+    pub fn counter(mut self, position: CounterPosition) -> Self {
+        self.options.counter = position;
+        self
+    }
     /// Preselect original indices. Repeated indices are idempotent.
     ///
     /// Invalid indices or a count above the maximum fail before terminal interaction.

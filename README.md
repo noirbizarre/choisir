@@ -83,7 +83,8 @@ Preselected indices may repeat. Preselection below the minimum is allowed; above
 | `SearchMode::Fuzzy` | Requires `fuzzy`; Frizbee ranks matches by score, ties use input order. |
 
 Text immediately edits the query; there is no activation key or query-language syntax. Labels are searched;
-descriptions are contextual information only. Clearing a query restores input order. Filtering never discards
+matched text is highlighted in yellow, with no separate search field.
+Descriptions are contextual information only. Clearing a query restores input order. Filtering never discards
 checked state. The highlighted original item stays highlighted if still present in the results.
 
 ### Keyboard
@@ -104,8 +105,23 @@ MultiSelect reserves Space for selection, so its search query cannot contain spa
 
 ### Constraints and cancellation
 
-MultiSelect shows a global selection counter, green when valid and red otherwise. An unmet constraint shows a
-red error message beside the counter, which disappears once the count is valid. Space cannot add beyond the maximum,
+MultiSelect hides the counter by default and displays a red message below the choices only when a constraint is unmet.
+The message disappears once the count is valid. Optional counters use the compact `1/3` format,
+green when valid and red otherwise:
+
+```rust
+use choisir::{CounterPosition, MultiSelect};
+
+let selection = MultiSelect::new()
+    .with_prompt("Services")
+    .item(1, "API")
+    .item(2, "Worker")
+    .counter(CounterPosition::Prompt); // Same line, immediately after the question
+// Other positions: CounterPosition::None (default) or CounterPosition::Footer
+// Footer counters appear on the same line, immediately before the keybindings.
+```
+
+Options are indented by one space. Space cannot add beyond the maximum,
 but can always deselect. Inversion is a true global complement, so it can temporarily exceed the maximum;
 feedback explains the problem, and Enter is blocked until the count is valid. With no search results,
 MultiSelect still supports inversion and confirmation of existing valid selections.
@@ -119,7 +135,7 @@ errors, checked before opening a terminal. Terminal and custom-theme failures ar
 
 Pass any `&dyn dialoguer::theme::Theme` with `.with_theme(&theme)`; the default is `SimpleTheme`.
 choisir uses Dialoguer 0.12 and console 0.16. The standard select/multiselect theme hooks format prompts,
-options, errors and final answers; descriptions, search feedback and help use choisir's compact default layout.
+options, errors and final answers; descriptions, match highlighting and help use choisir's compact default layout.
 See `dialoguer_confirm` for custom Confirm labels beside a choisir widget.
 
 Interaction uses stderr by default. `interact_on(&console::Term)` and `interact_on_opt` support another terminal.
@@ -152,6 +168,19 @@ cargo run --example multi_select_fuzzy --features fuzzy
 cargo run --example multi_select_invert
 cargo run --example dialoguer_confirm
 ```
+
+### Counter modes
+
+These examples use the same options and constraints so the three layouts are easy to compare:
+
+```bash
+mise run example multi_select_counter_none    # Hidden counter (default)
+mise run example multi_select_counter_prompt  # After the question
+mise run example multi_select_counter_footer  # Before the keybindings
+```
+
+Each also runs with `cargo run --example <name>`. Select two or three services to see the error disappear
+and, when enabled, the counter turn green.
 
 ## Visual documentation
 

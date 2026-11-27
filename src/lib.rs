@@ -16,6 +16,9 @@
 //! MultiSelect reserves Space for toggling and Ctrl+A for global inversion (Home is
 //! an alias because console cannot distinguish them on Unix). Tab/Ctrl+I is ignored.
 //! Search matches labels only. MultiSelect cannot insert spaces into its query.
+//! Matches are highlighted in yellow; the query has no separate input row.
+//! MultiSelect hides its counter by default; use [`MultiSelect::counter`] to place
+//! it beside the prompt or before footer keybindings. Constraint errors remain visible.
 //! `interact_opt` reports cancellation as `None`; `interact` returns [`Error::Cancelled`].
 
 #![warn(missing_docs)]
@@ -24,10 +27,12 @@ pub mod error;
 mod interaction;
 mod keyboard;
 mod render;
+mod search;
 mod state;
 mod widgets;
 
 pub use error::{Error, Result};
+pub use render::CounterPosition;
 pub use state::SearchMode;
 pub use widgets::{MultiSelect, Select};
 

@@ -1,4 +1,4 @@
-use choisir::{Error, MultiSelect, SearchMode, Select};
+use choisir::{CounterPosition, Error, MultiSelect, SearchMode, Select};
 use dialoguer::theme::Theme;
 
 struct CustomTheme;
@@ -20,7 +20,9 @@ fn public_builders_accept_values_without_clone_or_display() {
         .items([(OwnedValue, "One"), (OwnedValue, "Two")])
         .defaults(&[0])
         .min(1)
+        .counter(CounterPosition::Prompt)
         .max(2);
+    assert_eq!(CounterPosition::default(), CounterPosition::None);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use choisir::{MultiSelect, SearchMode};
+use choisir::{CounterPosition, MultiSelect, SearchMode};
 
 fn main() -> choisir::Result<()> {
     let files = MultiSelect::new()
@@ -11,6 +11,7 @@ fn main() -> choisir::Result<()> {
         ])
         .search(SearchMode::Typeahead)
         .defaults(&[0])
+        .counter(CounterPosition::Footer)
         .interact()?;
     println!("File IDs in input order: {files:?}");
     Ok(())

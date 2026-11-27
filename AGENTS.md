@@ -26,6 +26,7 @@ src/
 ├── widgets.rs      consuming typed builders and value extraction
 ├── state.rs        option identity, filtering, navigation and constraints
 ├── keyboard.rs     key-to-action mapping
+├── search.rs       substring and Frizbee match positions for highlighting
 ├── render.rs       Dialoguer-themed frame construction
 ├── interaction.rs  console event loop and cleanup
 ├── error.rs        typed actionable diagnostics
