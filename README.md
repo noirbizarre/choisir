@@ -133,7 +133,26 @@ errors, checked before opening a terminal. Terminal and custom-theme failures ar
 
 ### Dialoguer themes and terminals
 
-Pass any `&dyn dialoguer::theme::Theme` with `.with_theme(&theme)`; the default is `SimpleTheme`.
+The default `choisir::theme::MinimalTheme` uses a bold question without a `?` prefix, a yellow `>` focus marker,
+neutral unchecked boxes and labels, and green checked boxes and values. Focus does not recolor a label.
+Yellow search matches retain their highlighting within checked values.
+
+![MinimalTheme with independent focus and selection styles](docs/assets/minimal-theme.gif)
+
+Each style is configurable through ordinary console styles:
+
+```rust
+use choisir::{MultiSelect, theme::MinimalTheme};
+
+let theme = MinimalTheme {
+    focus_style: console::Style::new().for_stderr().cyan(),
+    ..Default::default()
+};
+let selection = MultiSelect::new().with_theme(&theme).item(1, "API");
+```
+
+Pass any `&dyn dialoguer::theme::Theme` with `.with_theme(&theme)`, including Dialoguer's `SimpleTheme` or
+`ColorfulTheme`. MinimalTheme specializes selection prompts; other Dialoguer prompt hooks use the trait defaults.
 choisir uses Dialoguer 0.12 and console 0.16. The standard select/multiselect theme hooks format prompts,
 options, errors and final answers; descriptions, match highlighting and help use choisir's compact default layout.
 See `dialoguer_confirm` for custom Confirm labels beside a choisir widget.
@@ -167,6 +186,7 @@ cargo run --example multi_select_constraints
 cargo run --example multi_select_fuzzy --features fuzzy
 cargo run --example multi_select_invert
 cargo run --example dialoguer_confirm
+cargo run --example minimal_theme
 ```
 
 ### Counter modes

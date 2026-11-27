@@ -28,6 +28,7 @@ src/
 ├── keyboard.rs     key-to-action mapping
 ├── search.rs       substring and Frizbee match positions for highlighting
 ├── render.rs       Dialoguer-themed frame construction
+├── theme.rs        configurable default Dialoguer Theme preset
 ├── interaction.rs  console event loop and cleanup
 ├── error.rs        typed actionable diagnostics
 └── tests.rs        deterministic state, keyboard and layout tests

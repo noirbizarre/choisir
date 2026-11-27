@@ -6,6 +6,19 @@ impl Theme for CustomTheme {}
 struct OwnedValue;
 
 #[test]
+fn minimal_theme_is_configurable_and_implements_dialoguers_existing_trait() {
+    let theme = choisir::theme::MinimalTheme {
+        focus_style: console::Style::new().for_stderr().cyan(),
+        ..Default::default()
+    };
+    let compatible: &dyn Theme = &theme;
+    let _ = Select::new().with_theme(compatible).item(OwnedValue, "One");
+    let _ = MultiSelect::new()
+        .with_theme(compatible)
+        .item(OwnedValue, "One");
+}
+
+#[test]
 fn public_builders_accept_values_without_clone_or_display() {
     let theme = CustomTheme;
     let _ = Select::new()

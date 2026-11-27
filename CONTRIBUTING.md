@@ -307,8 +307,8 @@ mise run demos                # Build examples, validate tapes and regenerate al
 mise run demo constraints     # Build examples, validate tapes and regenerate one GIF
 ```
 
-Demo names are `select`, `multi-select` and `constraints`. Both recording tasks build all examples with fuzzy
-search enabled before recording. Use `mise run examples:build` to build examples on their own, and
+Demo names are `select`, `multi-select`, `constraints` and `minimal-theme`. Both recording tasks build all examples
+with fuzzy search enabled before recording. Use `mise run examples:build` to build examples on their own, and
 `mise run example <name>` to run any example interactively; `mise run example --help` lists the available names.
 
 The tapes launch prebuilt Cargo examples, use fixed 90-column, 18-row terminals, and hide shell setup.

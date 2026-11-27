@@ -1,9 +1,12 @@
 use crate::{
     CounterPosition, Error, Result, SearchMode, interaction,
     state::{Item, State, validate},
+    theme::MinimalTheme,
 };
 use console::Term;
-use dialoguer::theme::{SimpleTheme, Theme};
+use dialoguer::theme::Theme;
+
+static DEFAULT_THEME: MinimalTheme = MinimalTheme::new();
 
 struct Options<'a, T> {
     items: Vec<Item<T>>,
@@ -22,7 +25,7 @@ impl<T> Default for Options<'_, T> {
         Self {
             items: Vec::new(),
             prompt: String::new(),
-            theme: &SimpleTheme,
+            theme: &DEFAULT_THEME,
             search: SearchMode::Disabled,
             default: 0,
             defaults: Vec::new(),
@@ -69,7 +72,7 @@ macro_rules! shared {
             }
         }
         impl<'a, T> $widget<'a, T> {
-            /// Construct an empty widget with SimpleTheme and search disabled.
+            /// Construct an empty widget with MinimalTheme and search disabled.
             pub fn new() -> Self {
                 <Self as Default>::default()
             }
@@ -236,6 +239,22 @@ mod tests {
     use console::Key;
 
     struct Token(u32);
+
+    #[test]
+    fn both_widgets_default_to_the_minimal_selection_theme() {
+        let single = Select::<()>::new();
+        let multiple = MultiSelect::<()>::new();
+        for theme in [single.options.theme, multiple.options.theme] {
+            let mut prompt = String::new();
+            theme.format_prompt(&mut prompt, "Services").unwrap();
+            assert_eq!(console::strip_ansi_codes(&prompt), "Services");
+            let mut item = String::new();
+            theme
+                .format_multi_select_prompt_item(&mut item, "API", true, false)
+                .unwrap();
+            assert_eq!(console::strip_ansi_codes(&item), "  ✔ API");
+        }
+    }
 
     #[test]
     fn successful_single_interaction_returns_the_original_non_clone_value() {
