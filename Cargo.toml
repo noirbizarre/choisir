@@ -64,10 +64,12 @@ console = "0.16"
 # Grapheme boundaries keep wrapped help from splitting combining marks and emoji.
 unicode-segmentation = "1.13"
 frizbee = { version = "0.13", optional = true }
+regex = { version = "1", optional = true }
 
 [features]
 default = []
 fuzzy = ["dep:frizbee"]
+regex = ["dep:regex"]
 
 [[example]]
 name = "select_fuzzy"
@@ -76,3 +78,7 @@ required-features = ["fuzzy"]
 [[example]]
 name = "multi_select_fuzzy"
 required-features = ["fuzzy"]
+
+[[example]]
+name = "input_pattern"
+required-features = ["regex"]

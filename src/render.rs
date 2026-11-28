@@ -18,7 +18,7 @@ pub(crate) struct RenderContext<'a> {
     pub counter: CounterPosition,
 }
 
-/// Where MultiSelect displays its global selection count.
+/// Where MultiSelect displays its selection count or String Input displays its grapheme count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CounterPosition {
@@ -27,7 +27,7 @@ pub enum CounterPosition {
     None,
     /// Append the counter to the question on the same line.
     Prompt,
-    /// Prefix the keyboard help with the counter on the same line.
+    /// Prefix footer keyboard help, or display independently in the footer when hints are moved/hidden.
     Footer,
 }
 

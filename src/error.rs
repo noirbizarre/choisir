@@ -20,6 +20,15 @@ pub enum Error {
         help("Check original item indices and selection bounds.")
     )]
     Configuration(String),
+    /// Input constraints cannot be satisfied or a pattern cannot be compiled.
+    #[error("invalid input configuration: {0}")]
+    #[diagnostic(
+        code(choisir::input::configuration),
+        help(
+            "Use ordered inclusive bounds with minimum <= maximum and, with regex enabled, a valid Rust regex pattern."
+        )
+    )]
+    InputConfiguration(String),
     /// The user cancelled.
     #[error("prompt cancelled")]
     #[diagnostic(

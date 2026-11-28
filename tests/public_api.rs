@@ -26,6 +26,48 @@ impl Theme for CustomTheme {}
 struct OwnedValue;
 
 #[test]
+fn input_constraints_and_optional_counters_are_available_without_regex() {
+    use choisir::{ContextPosition, CounterPosition, Input, PromptLayout};
+    let _ = Input::new()
+        .min_length(3)
+        .max_length(20)
+        .counter(CounterPosition::Footer)
+        .layout(PromptLayout {
+            constraint_hints_position: ContextPosition::Below,
+            ..Default::default()
+        });
+    let _ = Input::new()
+        .min_value(1024_u16)
+        .max_value(65535)
+        .default(8080);
+    let error = Input::new()
+        .min_length(4)
+        .max_length(3)
+        .interact_on_opt(&console::Term::stdout())
+        .unwrap_err();
+    assert!(matches!(error, Error::InputConfiguration(_)));
+    assert_eq!(
+        miette::Diagnostic::code(&error).unwrap().to_string(),
+        "choisir::input::configuration"
+    );
+}
+
+#[cfg(feature = "regex")]
+#[test]
+fn whole_string_patterns_are_available_with_the_regex_feature() {
+    let _ = Input::new()
+        .min_length(3)
+        .pattern("[a-z][a-z0-9-]*")
+        .max_length(20);
+    assert!(matches!(
+        Input::new()
+            .pattern("[")
+            .interact_on_opt(&console::Term::stdout()),
+        Err(Error::InputConfiguration(_))
+    ));
+}
+
+#[test]
 fn input_exposes_typed_optional_and_dialoguer_text_alias_signatures() {
     let theme = choisir::theme::MinimalTheme::default();
     let attempts = std::cell::Cell::new(0);

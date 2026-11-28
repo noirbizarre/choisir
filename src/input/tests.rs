@@ -7,22 +7,25 @@ use std::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-fn simulate<T: FromStr>(input: Input<'_, T>, keys: Vec<Key>) -> Result<Option<Answer<T>>>
+fn simulate<T: FromStr>(mut input: Input<'_, T>, keys: Vec<Key>) -> Result<Option<Answer<T>>>
 where
     T::Err: ToString,
 {
+    input.constraints.prepare(input.default.as_ref())?;
     let Input {
         default,
         default_text,
         initial,
         allow_empty,
         validators,
+        constraints,
         ..
     } = input;
     let mut editor = Editor::new(initial);
     let mut submission = Submission {
         default,
         validators,
+        constraints,
         allow_empty,
     };
     let mut keys = keys.into_iter();
@@ -54,6 +57,511 @@ fn plain(frame: &view::InputFrame) -> Vec<String> {
         .iter()
         .map(|row| console::strip_ansi_codes(row).into_owned())
         .collect()
+}
+
+fn constrained_view<'a>(input: &'a mut Input<'_, String>) -> view::View<'a> {
+    let constraints = input.constraints.prepare(input.default.as_ref()).unwrap();
+    view::View {
+        prompt: &input.prompt,
+        layout: &input.layout,
+        theme: input.theme,
+        default_text: input.default_text.as_deref(),
+        show_default: input.show_default,
+        constraints,
+    }
+}
+
+#[test]
+fn final_constraint_configuration_is_checked_before_terminal_attendance() {
+    for input in [
+        Input::new().min_length(3).max_length(2),
+        Input::new()
+            .min_value("z".to_owned())
+            .max_value("a".to_owned()),
+    ] {
+        assert!(matches!(
+            input.interact_on_opt(&Term::stdout()),
+            Err(Error::InputConfiguration(_))
+        ));
+    }
+    for input in [
+        Input::new().min_value(f64::NAN),
+        Input::new().max_value(f64::NAN),
+        Input::new().min_value(5.0).max_value(4.0),
+    ] {
+        assert!(matches!(
+            input.interact_on_opt(&Term::stdout()),
+            Err(Error::InputConfiguration(_))
+        ));
+    }
+    let value = simulate(
+        Input::new()
+            .min_length(8)
+            .max_length(2)
+            .min_length(2)
+            .max_length(3)
+            .with_initial_text("abc"),
+        vec![Key::Enter],
+    )
+    .unwrap()
+    .unwrap()
+    .value;
+    assert_eq!(value, "abc");
+    let value = simulate(
+        Input::new()
+            .min_value(9)
+            .max_value(3)
+            .min_value(2)
+            .max_value(4)
+            .with_initial_text("4"),
+        vec![Key::Enter],
+    )
+    .unwrap()
+    .unwrap()
+    .value;
+    assert_eq!(value, 4);
+}
+
+#[test]
+fn length_constraints_count_graphemes_and_preserve_empty_whitespace_and_default_policy() {
+    let text = "界e\u{301}👩‍👩‍👧‍👦";
+    assert_eq!(
+        simulate(
+            Input::new()
+                .min_length(3)
+                .max_length(3)
+                .with_initial_text(text),
+            vec![Key::Enter]
+        )
+        .unwrap()
+        .unwrap()
+        .value,
+        text
+    );
+    assert_eq!(
+        simulate(
+            Input::new().default("bad".to_owned()).min_length(4),
+            vec![
+                Key::Enter,
+                Key::Char('g'),
+                Key::Char('o'),
+                Key::Char('o'),
+                Key::Char('d'),
+                Key::Enter
+            ]
+        )
+        .unwrap()
+        .unwrap()
+        .value,
+        "good"
+    );
+    assert!(
+        simulate(Input::new().min_length(0), vec![Key::Enter, Key::Escape])
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        simulate(
+            Input::new().allow_empty(true).min_length(0).max_length(0),
+            vec![Key::Enter]
+        )
+        .unwrap()
+        .unwrap()
+        .value,
+        ""
+    );
+    assert_eq!(
+        simulate(
+            Input::new()
+                .default("saved".to_owned())
+                .min_length(2)
+                .max_length(2),
+            vec![Key::Char(' '), Key::Char(' '), Key::Enter]
+        )
+        .unwrap()
+        .unwrap()
+        .value,
+        "  "
+    );
+}
+
+#[test]
+fn built_in_constraints_precede_mutable_validators_independently_of_builder_order() {
+    let attempts = Cell::new(0);
+    let input = Input::new()
+        .validate_with(|_: &String| {
+            attempts.set(attempts.get() + 1);
+            if attempts.get() == 1 {
+                Err("Retry")
+            } else {
+                Ok(())
+            }
+        })
+        .min_value("mm".to_owned())
+        .max_value("zz".to_owned())
+        .min_length(2)
+        .max_length(4);
+    let keys = [
+        Key::Char('x'),
+        Key::Enter,
+        Key::Backspace,
+        Key::Char('a'),
+        Key::Char('a'),
+        Key::Enter,
+        Key::Backspace,
+        Key::Backspace,
+        Key::Char('n'),
+        Key::Char('n'),
+        Key::Enter,
+        Key::Enter,
+    ];
+    assert_eq!(simulate(input, keys.into()).unwrap().unwrap().value, "nn");
+    assert_eq!(attempts.get(), 2);
+    let value = simulate(
+        Input::<f64>::new().min_value(0.0).with_initial_text("NaN"),
+        vec![
+            Key::Enter,
+            Key::Backspace,
+            Key::Backspace,
+            Key::Backspace,
+            Key::Char('0'),
+            Key::Enter,
+        ],
+    )
+    .unwrap()
+    .unwrap()
+    .value;
+    assert_eq!(value, 0.0);
+}
+
+#[test]
+fn bounded_original_values_need_no_clone_and_are_never_reparsed() {
+    #[derive(PartialEq, PartialOrd)]
+    struct Original(u16);
+    impl fmt::Display for Original {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("not parseable")
+        }
+    }
+    impl FromStr for Original {
+        type Err = &'static str;
+        fn from_str(_: &str) -> std::result::Result<Self, Self::Err> {
+            panic!("default must not be reparsed")
+        }
+    }
+    let attempts = Cell::new(0);
+    let answer = simulate(
+        Input::new()
+            .min_value(Original(7))
+            .max_value(Original(7))
+            .default(Original(7))
+            .validate_with(|_: &Original| {
+                attempts.set(attempts.get() + 1);
+                if attempts.get() == 1 {
+                    Err("Retry")
+                } else {
+                    Ok(())
+                }
+            }),
+        vec![Key::Enter, Key::Enter],
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(answer.value.0, 7);
+    assert_eq!(attempts.get(), 2);
+
+    #[derive(PartialEq, PartialOrd)]
+    struct Borrowed<'a>(&'a str);
+    impl fmt::Display for Borrowed<'_> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+    impl FromStr for Borrowed<'_> {
+        type Err = &'static str;
+        fn from_str(_: &str) -> std::result::Result<Self, Self::Err> {
+            panic!("borrowed default must not be reparsed")
+        }
+    }
+    let label = String::from("borrowed");
+    let value = simulate(
+        Input::new()
+            .min_value(Borrowed(&label))
+            .max_value(Borrowed(&label))
+            .default(Borrowed(&label)),
+        vec![Key::Enter],
+    )
+    .unwrap()
+    .unwrap()
+    .value;
+    assert_eq!(value.0, label);
+}
+
+#[cfg(feature = "regex")]
+#[test]
+fn regex_constraints_match_the_whole_value_and_compile_final_patterns_before_interaction() {
+    for (pattern, accepted) in [
+        ("a|ab", "ab"),
+        ("(?m)[a-z]+", "abc"),
+        ("(?x)ab # trailing comment", "ab"),
+        ("\\p{Greek}+", "αβ"),
+        ("", ""),
+    ] {
+        let answer = simulate(
+            Input::new()
+                .allow_empty(true)
+                .pattern(pattern)
+                .with_initial_text(accepted),
+            vec![Key::Enter],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(answer.value, accepted);
+    }
+    for pattern in ["[", ")", "(?x)[ # invalid"] {
+        assert!(matches!(
+            Input::new()
+                .pattern(pattern)
+                .interact_on_opt(&Term::stdout()),
+            Err(Error::InputConfiguration(_))
+        ));
+    }
+    assert_eq!(
+        simulate(
+            Input::new()
+                .pattern("[")
+                .pattern("abc")
+                .default("abc".to_owned()),
+            vec![Key::Enter]
+        )
+        .unwrap()
+        .unwrap()
+        .value,
+        "abc"
+    );
+    assert!(
+        simulate(
+            Input::new().pattern("abc").with_initial_text("xabcx"),
+            vec![Key::Enter, Key::Escape]
+        )
+        .unwrap()
+        .is_none()
+    );
+    assert!(
+        simulate(
+            Input::new()
+                .pattern("(?m)abc")
+                .default("abc\nother".to_owned()),
+            vec![Key::Enter, Key::Escape]
+        )
+        .unwrap()
+        .is_none()
+    );
+    let mut input = Input::new()
+        .pattern("[a-z]+")
+        .min_length(3)
+        .min_value("zzz".to_owned());
+    input.constraints.prepare(None).unwrap();
+    assert!(
+        input
+            .constraints
+            .validate(&"!".to_owned())
+            .unwrap_err()
+            .contains("characters")
+    );
+    assert!(
+        input
+            .constraints
+            .validate(&"!!!".to_owned())
+            .unwrap_err()
+            .contains("pattern")
+    );
+    assert!(
+        input
+            .constraints
+            .validate(&"abc".to_owned())
+            .unwrap_err()
+            .contains("at least")
+    );
+}
+
+#[test]
+fn length_counters_use_full_graphemes_and_original_defaults_not_sanitized_previews() {
+    let mut input = Input::new()
+        .default("\r\n".to_owned())
+        .min_length(1)
+        .max_length(1)
+        .counter(CounterPosition::Prompt)
+        .show_default(false);
+    let view = constrained_view(&mut input);
+    assert_eq!(view.constraints.count(""), ("1/1".into(), true));
+    assert_eq!(view.constraints.count("e\u{301}👩‍👩‍👧‍👦"), ("2/1".into(), false));
+    assert_eq!(
+        simulate(input, vec![Key::Enter]).unwrap().unwrap().value,
+        "\r\n"
+    );
+    for (min, max, expected, valid) in [
+        (Some(3), None, "2/3", false),
+        (None, Some(5), "2/5", true),
+        (None, None, "2", true),
+    ] {
+        let display = constraints::Presentation {
+            min_length: min,
+            max_length: max,
+            ..Default::default()
+        };
+        assert_eq!(display.count("界e\u{301}"), (expected.into(), valid));
+    }
+    let long = "界e\u{301}👩‍👩‍👧‍👦".repeat(20);
+    let mut input = Input::new()
+        .with_initial_text(&long)
+        .max_length(128)
+        .counter(CounterPosition::Prompt);
+    let view = constrained_view(&mut input);
+    let frame = view.frame(&mut Editor::new(long.clone()), 10, 20).unwrap();
+    assert!(plain(&frame).join("\n").contains("60/128"));
+    assert!(!plain(&frame).join("\n").contains(&long));
+    assert_eq!(
+        simulate(input, vec![Key::Enter]).unwrap().unwrap().value,
+        long
+    );
+}
+
+#[test]
+fn constraint_guidance_and_counters_share_layout_without_evaluating_validators_or_entering_summaries()
+ {
+    let calls = Cell::new(0);
+    for hint_position in [
+        ContextPosition::Hidden,
+        ContextPosition::Above,
+        ContextPosition::Inline,
+        ContextPosition::Below,
+        ContextPosition::Footer,
+    ] {
+        for counter_position in [
+            CounterPosition::None,
+            CounterPosition::Prompt,
+            CounterPosition::Footer,
+        ] {
+            for keys_position in [
+                ContextPosition::Hidden,
+                ContextPosition::Above,
+                ContextPosition::Footer,
+            ] {
+                let mut input = Input::new()
+                    .with_prompt("Owner")
+                    .min_length(3)
+                    .max_length(8)
+                    .counter(counter_position)
+                    .layout(PromptLayout {
+                        constraint_hints_position: hint_position,
+                        keybindings_position: keys_position,
+                        ..layout()
+                    })
+                    .validate_with(|_: &String| {
+                        calls.set(calls.get() + 1);
+                        Ok::<(), &str>(())
+                    });
+                let view = constrained_view(&mut input);
+                let mut editor = Editor::new("ab".into());
+                let initial = view.frame(&mut editor, 24, 100).unwrap();
+                let text = plain(&initial).join("\n");
+                assert_eq!(
+                    text.contains("Use between"),
+                    hint_position != ContextPosition::Hidden
+                );
+                assert_eq!(
+                    text.contains("2/8"),
+                    counter_position != CounterPosition::None
+                );
+                if counter_position == CounterPosition::Prompt {
+                    assert!(
+                        plain(&initial)
+                            .iter()
+                            .any(|row| row.contains("Owner") && row.contains("2/8"))
+                    );
+                }
+                editor.feedback = Some("Rejected".into());
+                let failed = view.frame(&mut editor, 24, 100).unwrap();
+                assert!(!plain(&failed).join("\n").contains("Use between"));
+                if hint_position != ContextPosition::Hidden {
+                    assert!(plain(&initial)[initial.cursor_row].starts_with('›'));
+                    assert!(plain(&failed)[failed.cursor_row].starts_with('›'));
+                }
+                let summary = view
+                    .summary("accepted", true, 100)
+                    .unwrap()
+                    .unwrap()
+                    .join("\n");
+                assert!(
+                    !summary.contains("characters")
+                        && !summary.contains("/8")
+                        && !summary.contains("Rejected")
+                );
+                for rows in 1usize..5 {
+                    for cols in 1usize..20 {
+                        let frame = view.frame(&mut editor, rows, cols).unwrap();
+                        assert!(frame.rows.len() <= rows.saturating_sub(1).max(1));
+                        assert!(frame.cursor_row < frame.rows.len() && frame.cursor_column < cols);
+                        assert!(
+                            frame
+                                .rows
+                                .iter()
+                                .all(|row| console::measure_text_width(row) < cols)
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(calls.get(), 0);
+}
+
+#[test]
+fn constraint_feedback_and_footer_rows_are_cleared_on_resize_and_cancellation() {
+    let mut input = Input::new()
+        .with_prompt("Owner")
+        .min_length(3)
+        .max_length(8)
+        .counter(CounterPosition::Footer)
+        .layout(PromptLayout {
+            constraint_hints_position: ContextPosition::Below,
+            ..PromptLayout::default()
+        });
+    let view = constrained_view(&mut input);
+    let mut editor = Editor::new("a".into());
+    let events = RefCell::new(Vec::new());
+    let mut session = session::Session::new(|operation| {
+        events.borrow_mut().push(format!("{operation:?}"));
+        Ok(())
+    });
+    let initial = view.frame(&mut editor, 24, 90).unwrap();
+    session.draw(&initial).unwrap();
+    editor.feedback = Some("Use between 3 and 8 characters".into());
+    let failed = view.frame(&mut editor, 10, 25).unwrap();
+    events.borrow_mut().clear();
+    session.draw(&failed).unwrap();
+    assert_eq!(
+        &events.borrow()[..5],
+        [
+            "Hide",
+            "Flush",
+            &format!("Up({})", initial.cursor_row),
+            "Home",
+            "Clear"
+        ]
+    );
+    events.borrow_mut().clear();
+    session.finish(None).unwrap();
+    assert_eq!(
+        &events.borrow()[..4],
+        [
+            "Flush",
+            &format!("Up({})", failed.cursor_row),
+            "Home",
+            "Clear"
+        ]
+    );
 }
 
 #[test]
@@ -221,6 +729,7 @@ fn validators_are_ordered_mutable_and_skipped_until_parsing_succeeds() {
 fn validation_retries_retain_the_draft_cursor_and_feedback_until_content_changes() {
     let mut editor = Editor::new("12x3".into());
     let mut submission = Submission::<u16> {
+        constraints: Constraints::default(),
         default: None,
         validators: Vec::new(),
         allow_empty: false,
@@ -331,6 +840,7 @@ fn ghost_text_is_not_editable_and_restores_when_the_typed_buffer_becomes_empty()
         theme: &theme,
         default_text: Some("long-default"),
         show_default: true,
+        constraints: Default::default(),
     };
     let mut editor = Editor::new(String::new());
     for action in [
@@ -379,6 +889,7 @@ fn input_auto_and_explicit_placement_use_visible_normalized_help() {
             theme: &theme,
             default_text: Some("saved"),
             show_default: true,
+            constraints: Default::default(),
         }
         .frame(&mut editor, 24, 90)
         .unwrap();
@@ -403,6 +914,7 @@ fn input_auto_and_explicit_placement_use_visible_normalized_help() {
             theme: &theme,
             default_text: Some("saved"),
             show_default: true,
+            constraints: Default::default(),
         }
         .frame(&mut editor, 24, 90)
         .unwrap();
@@ -423,6 +935,7 @@ fn input_auto_and_explicit_placement_use_visible_normalized_help() {
             theme: &theme,
             default_text: Some("saved"),
             show_default: true,
+            constraints: Default::default(),
         }
         .frame(&mut editor, 24, 90)
         .unwrap();
@@ -455,6 +968,7 @@ fn editable_origin_comes_from_the_rendered_prefix_and_ghost_defaults_are_not_the
         theme: &theme,
         default_text: Some("saved"),
         show_default: true,
+        constraints: Default::default(),
     };
     let frame = view.frame(&mut editor, 24, 100).unwrap();
     assert_eq!(frame.cursor_row, 1);
@@ -471,6 +985,7 @@ fn editable_origin_comes_from_the_rendered_prefix_and_ghost_defaults_are_not_the
         theme: &theme,
         default_text: Some("saved"),
         show_default: true,
+        constraints: Default::default(),
     }
     .frame(&mut editor, 24, 100)
     .unwrap();
@@ -493,6 +1008,7 @@ fn generic_dialoguer_themes_and_multiline_hooks_preserve_layout_owned_boundaries
             theme,
             default_text: Some("saved"),
             show_default: true,
+            constraints: Default::default(),
         }
         .frame(&mut editor, 24, 90)
         .unwrap();
@@ -517,6 +1033,7 @@ fn generic_dialoguer_themes_and_multiline_hooks_preserve_layout_owned_boundaries
         theme: &Newline,
         default_text: Some("saved"),
         show_default: true,
+        constraints: Default::default(),
     }
     .frame(&mut editor, 24, 90)
     .unwrap();
@@ -541,6 +1058,7 @@ fn ghost_styles_are_isolated_and_summaries_use_only_question_and_accepted_text()
         theme: &theme,
         default_text: Some("ghost"),
         show_default: true,
+        constraints: Default::default(),
     };
     let frame = view.frame(&mut Editor::new(String::new()), 24, 80).unwrap();
     assert!(frame.rows[frame.cursor_row].contains("\x1b[m\x1b[2mghost\x1b[m"));
@@ -584,6 +1102,7 @@ fn unicode_cursor_columns_horizontal_scrolling_and_resize_never_change_returned_
         theme: &theme,
         default_text: None,
         show_default: true,
+        constraints: Default::default(),
     };
     let mut editor = Editor::new("e\u{301}界".into());
     let frame = view.frame(&mut editor, 24, 90).unwrap();
@@ -642,6 +1161,7 @@ fn tiny_input_frames_keep_the_cursor_in_bounds_with_long_defaults_and_context() 
             theme: &theme,
             default_text: Some("a very long ghost default 界❤️"),
             show_default: true,
+            constraints: Default::default(),
         };
         for rows in 1..8 {
             for cols in 1..40 {
@@ -743,6 +1263,7 @@ fn session_cleanup_errors_preserve_the_original_read_failure_and_restore_visibil
         });
         let mut editor = Editor::new(String::new());
         let mut submission = Submission::<String> {
+            constraints: Constraints::default(),
             default: None,
             validators: Vec::new(),
             allow_empty: false,
@@ -818,6 +1339,7 @@ fn validation_rows_do_not_move_the_editable_origin_or_leave_unsanitized_error_co
         theme: &theme,
         default_text: None,
         show_default: true,
+        constraints: Default::default(),
     };
     let mut editor = Editor::new("bad".into());
     let before = view.frame(&mut editor, 24, 40).unwrap();
@@ -887,6 +1409,7 @@ fn flush_and_theme_errors_cleanup_the_previous_frame_and_keep_the_cursor_visible
             theme: &Broken,
             default_text: None,
             show_default: true,
+            constraints: Default::default(),
         }
         .frame(&mut Editor::new(String::new()), 24, 80)
         .unwrap_err()
@@ -914,6 +1437,7 @@ fn initial_text_is_editable_single_line_content_and_literal_spaces_are_preserved
         theme: &theme,
         default_text: Some("ghost"),
         show_default: false,
+        constraints: Default::default(),
     };
     let frame = view.frame(&mut Editor::new(String::new()), 24, 80).unwrap();
     assert_eq!(plain(&frame), ["Owner › "]);

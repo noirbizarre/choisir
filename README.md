@@ -31,11 +31,15 @@ and **console** for terminal capabilities.
 cargo add choisir
 # Optional fuzzy search:
 cargo add choisir --features fuzzy
+# Optional whole-string input patterns:
+cargo add choisir --features regex
 ```
 
 Rust **1.89+**, edition 2024. No default features. The `fuzzy` feature adds
 [Frizbee](https://github.com/saghen/frizbee) (crate name `frizbee`); without it Frizbee is not compiled.
 Dialoguer's `fuzzy-select` feature and `fuzzy-matcher` are not used.
+The independent `regex` feature enables Input pattern constraints using Rust's `regex` crate.
+Neither regex nor Frizbee is compiled without its feature.
 
 ## Usage
 
@@ -262,7 +266,7 @@ mise run example confirm_help
 ### Typed text input
 
 `Input<'a, T = String>` parses submitted text with `FromStr`. Parsed values need neither `Clone` nor `Display`;
-only `.default(T)` requires `ToString`. Accepting a default validates and returns the original value without
+only `.default(T)` and configuring value bounds require `ToString`. Accepting a default returns the original value without
 reparsing its display text:
 
 ```rust
@@ -302,7 +306,8 @@ Up/Down and Tab/Ctrl+I are ignored. Escape/Ctrl+C return `Error::Cancelled`, or 
 and `interact_on_opt()`. `interact_text()` and `interact_text_on()` are aliases for the same editor.
 
 Input uses the shared help styles and context placement. `InputPosition::Auto` keeps editing inline without
-visible help and places it below the heading when help is visible. Explicit `Inline` and `Below` preferences
+visible help/guidance and places it below the heading when help or configured constraint guidance is visible.
+Explicit `Inline` and `Below` preferences
 are available; an inline prefix that leaves no editing space falls back below. Configure presentation with:
 
 ```rust
@@ -326,6 +331,47 @@ Below placement, the input formatter must preserve the layout-owned trailing new
 the editor origin is measured from the actual formatted output, including theme-generated rows and suffixes.
 Using MinimalTheme with **Dialoguer's** Input retains Dialoguer's own editing/default behavior.
 
+#### Built-in input constraints
+
+String inputs support inclusive `.min_length(usize)` and `.max_length(usize)` limits, counted in **Unicode
+graphemes**, matching editing behavior. Typed inputs support inclusive `.min_value(T)` and `.max_value(T)`
+bounds; only those builders require `PartialOrd + ToString`. String value bounds compare lexicographically.
+
+```rust
+use choisir::{ContextPosition, CounterPosition, Input, PromptLayout};
+
+let name = Input::new().with_prompt("Project name")
+    .min_length(3).max_length(12)
+    .counter(CounterPosition::Footer)
+    .layout(PromptLayout {
+        constraint_hints_position: ContextPosition::Below,
+        ..Default::default()
+    });
+let port = Input::new().with_prompt("Port")
+    .min_value(1024_u16).max_value(65535).default(8080);
+```
+
+With `--features regex`, String inputs also accept `.pattern("[a-z][a-z0-9-]*")`. Patterns use Rust regex syntax
+and must match the **whole original string**, not just a substring, even with multiline flags. Unicode classes
+and inline flags are supported. Repeating a bound or pattern builder replaces that setting.
+
+Checks run **on Enter**: empty/default policy, parsing when needed, then length, pattern, value bounds, and
+custom validators. Editing remains unrestricted; failures retain the draft and cursor. Original typed defaults
+undergo the same checks without being reparsed. Invalid defaults/prefill can be replaced interactively.
+Reversed bounds, incomparable bounds such as NaN, and invalid patterns return `Error::InputConfiguration`
+before terminal access. Length zero does not implicitly enable empty input; `.allow_empty(true)` is still required
+when no default is configured. Whitespace remains literal.
+
+Constraint hints use `constraint_hints_position` and `help_style`, hidden by default. Rejection feedback replaces
+proactive guidance until the content changes, while Auto editing placement stays stable. Summaries omit both
+guidance and counters. Numeric bounds work without the regex feature.
+
+`.counter(...)` is available on String inputs and hidden by default. Prompt counters appear on the question
+heading before the theme suffix; Footer counters share footer keybindings or occupy their own footer row.
+The live display uses `count/max`, `count/min` for minimum-only limits, or just `count` without length limits.
+It counts the full draft, or the **original String default** when the draft is empty, even if the ghost is hidden.
+Green/red reflects only length bounds; it never runs regex matching, parsing or custom validators.
+
 ```bash
 mise run example input_basic
 mise run example input_help
@@ -333,6 +379,8 @@ mise run example input_typed
 mise run example input_layouts
 mise run example input_initial_text
 mise run example input_optional
+mise run example input_constraints
+mise run example input_pattern   # mise enables all features, including regex
 ```
 
 ![Typing a shorter value replaces the ghost default](docs/assets/input-ghost.gif)
@@ -340,6 +388,8 @@ mise run example input_optional
 ![Validation retry and restoring the ghost by clearing the draft](docs/assets/input-validation.gif)
 
 ![Automatic and explicit editor placement, hint defaults and legacy layout](docs/assets/input-layouts.gif)
+
+![Length counters, value bounds and whole-string pattern rejection and retries](docs/assets/input-constraints.gif)
 
 ### Confirmation buttons
 

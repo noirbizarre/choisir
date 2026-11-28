@@ -8,7 +8,8 @@ Typed Input, selections and filled-button Confirm prompts that complement Dialog
 the Theme trait; console owns terminal primitives. Input owns a bounded single-line editor and ghost defaults.
 Confirm deliberately extends Dialoguer's API with arrows.
 Keep selection state independent of filtering and rendering, and
-keep Frizbee behind the optional `fuzzy` feature. This is not a general-purpose terminal UI framework.
+keep Frizbee behind the optional `fuzzy` feature and regex patterns behind `regex`.
+This is not a general-purpose terminal UI framework.
 
 ## Non-negotiable invariants
 
@@ -28,6 +29,8 @@ checks is a comment, and it will be violated.
    enforced by `src/input/tests.rs` and `tests/public_api.rs`.
 9. **Input cleanup includes rows after the cursor and restores cursor visibility on errors/unwinding** —
    enforced by the operation-based session tests in `src/input/tests.rs`.
+10. **Input constraints validate original values on Enter; live counters count graphemes without running validators** —
+    enforced by `src/input/tests.rs` and `tests/public_api.rs`; regex APIs/tests are feature-gated.
 
 ## Layout
 

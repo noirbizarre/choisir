@@ -188,7 +188,7 @@ run = [
 # Git's 3-way merge preserves project additions across template merges.
 
 [tasks.example]
-description = "Run an interactive Cargo example (fuzzy search enabled)"
+description = "Run an interactive Cargo example (all features enabled)"
 # Prompts need the terminal itself rather than mise's captured output streams.
 interactive = true
 usage = '''
@@ -199,7 +199,7 @@ arg "<name>" help="Example to run" {
 run = 'cargo run --all-features --example "${usage_name?}"'
 
 [tasks."examples:build"]
-description = "Build all Cargo examples, including fuzzy search"
+description = "Build all Cargo examples, including fuzzy search and regex patterns"
 run = "cargo build --examples --all-features"
 
 [tasks."demos:validate"]

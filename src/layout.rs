@@ -24,7 +24,7 @@ pub enum ConfirmPosition {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum InputPosition {
-    /// Inline without visible help; below the heading when help is present.
+    /// Inline without visible help/guidance; below when help or configured constraint guidance is visible.
     #[default]
     Auto,
     /// Prefer editing beside the question; fall back below if the prefix consumes the available width.
@@ -98,8 +98,9 @@ pub enum HeadingOverflow {
 /// choices. Completed summaries always omit all contextual information.
 /// Structured option descriptions are dimmed Below by default. Inline descriptions
 /// keep one physical row, prioritizing the label and ellipsizing explanatory text.
-/// Input defaults to ghost previews and Auto editor placement; option descriptions,
-/// counters and proactive selection-limit guidance do not apply to Input.
+/// Input defaults to ghost previews and Auto editor placement; built-in constraints share
+/// the guidance settings, and String Input can opt into a separate grapheme counter.
+/// Option descriptions and selection-limit rules do not apply to Input.
 /// Confirm defaults to Inline controls; Below controls follow the heading and Below context.
 ///
 /// ```no_run
@@ -121,8 +122,8 @@ pub struct PromptLayout {
     pub help_separator: Cow<'static, str>,
     /// Placement of keyboard hints (default: Footer); Hidden suppresses them.
     pub keybindings_position: ContextPosition,
-    /// Placement of proactive selection-limit guidance (default: Hidden).
-    /// Does not suppress red validation errors when the selected count is invalid.
+    /// Placement of proactive selection-limit or built-in Input-constraint guidance (default: Hidden).
+    /// Does not suppress validation errors; Input checks constraints on Enter.
     pub constraint_hints_position: ContextPosition,
     /// Heading/context overflow policy (default: Auto). Does not wrap inline descriptions.
     /// Tiny frames prioritize interaction over context.

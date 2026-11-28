@@ -1,5 +1,5 @@
 use crate::{
-    Error, PromptLayout, Result,
+    CounterPosition, Error, PromptLayout, Result,
     keyboard::{self, InputAction},
     layout::{PromptMetadata, clean},
     theme::DEFAULT_THEME,
@@ -8,9 +8,11 @@ use console::{Key, Term};
 use dialoguer::{InputValidator, theme::Theme};
 use std::str::FromStr;
 
+mod constraints;
 mod editor;
 mod session;
 mod view;
+use constraints::Constraints;
 use editor::Editor;
 
 type Validator<'a, T> = Box<dyn FnMut(&T) -> std::result::Result<(), String> + 'a>;
@@ -29,7 +31,10 @@ type Validator<'a, T> = Box<dyn FnMut(&T) -> std::result::Result<(), String> + '
 /// ```
 ///
 /// Interaction requires FromStr, not Clone or Display. Only configuring a typed
-/// default requires ToString; parsed answers are reported using submitted text.
+/// default or value bound requires ToString; parsed answers are reported using submitted text.
+/// String inputs support grapheme-length limits and optional counters; whole-string
+/// pattern constraints require feature `regex`. Inclusive value bounds work on ordered types.
+/// Built-ins run on Enter in length/pattern/value order before custom validators.
 /// Escape/Ctrl+C cancel; optional methods return None. Up/Down and Tab are ignored.
 pub struct Input<'a, T = String> {
     prompt: PromptMetadata,
@@ -42,6 +47,7 @@ pub struct Input<'a, T = String> {
     show_default: bool,
     report: bool,
     validators: Vec<Validator<'a, T>>,
+    constraints: Constraints<T>,
 }
 
 impl<T> Default for Input<'_, T> {
@@ -68,6 +74,7 @@ impl<'a, T> Input<'a, T> {
             show_default: true,
             report: true,
             validators: Vec::new(),
+            constraints: Constraints::default(),
         }
     }
     /// Set the question. Caller-supplied control characters are sanitized.
@@ -117,8 +124,27 @@ impl<'a, T> Input<'a, T> {
         self.report = report;
         self
     }
+    /// Set an inclusive lower bound on parsed values and original defaults.
+    /// Only this builder requires ordering/formatting; submitted values are never formatted.
+    /// Replaces the previous minimum. String bounds compare lexicographically.
+    pub fn min_value(mut self, minimum: T) -> Self
+    where
+        T: PartialOrd + ToString,
+    {
+        self.constraints.set_minimum(minimum);
+        self
+    }
+    /// Set an inclusive upper bound, replacing the previous maximum.
+    /// Incomparable bounds (such as NaN) and reversed bounds are configuration errors.
+    pub fn max_value(mut self, maximum: T) -> Self
+    where
+        T: PartialOrd + ToString,
+    {
+        self.constraints.set_maximum(maximum);
+        self
+    }
     /// Append a mutable typed validator, run after parsing and also on original typed defaults.
-    /// Validators run in registration order; the first rejection is displayed for correction.
+    /// Validators run after built-in constraints, in registration order; the first rejection is displayed.
     pub fn validate_with<V>(mut self, mut validator: V) -> Self
     where
         T: 'a,
@@ -132,32 +158,64 @@ impl<'a, T> Input<'a, T> {
     }
 }
 
+impl Input<'_, String> {
+    /// Require at least this many Unicode graphemes in the actual String value.
+    /// Checked on Enter; does not block editing or change the empty-input policy.
+    pub fn min_length(mut self, minimum: usize) -> Self {
+        self.constraints.min_length = Some(minimum);
+        self.constraints.text = Some(String::as_str);
+        self
+    }
+    /// Permit at most this many Unicode graphemes, replacing the previous maximum.
+    pub fn max_length(mut self, maximum: usize) -> Self {
+        self.constraints.max_length = Some(maximum);
+        self.constraints.text = Some(String::as_str);
+        self
+    }
+    /// Show a live grapheme counter (default: None). Empty drafts count the original default if present.
+    /// Uses count/max, count/min for minimum-only bounds, or count without bounds.
+    /// Color reflects length bounds only, independently of parsing, patterns and custom validators.
+    pub fn counter(mut self, position: CounterPosition) -> Self {
+        self.constraints.counter = position;
+        self.constraints.text = Some(String::as_str);
+        self
+    }
+    /// Require a whole-string Rust regex match (requires the optional `regex` feature).
+    /// Replaces the previous pattern; invalid syntax is a configuration error before terminal access.
+    #[cfg(feature = "regex")]
+    pub fn pattern(mut self, pattern: impl Into<String>) -> Self {
+        self.constraints.set_pattern(pattern.into());
+        self
+    }
+}
+
 impl<T: FromStr> Input<'_, T>
 where
     T::Err: ToString,
 {
     /// Read typed input on stderr. Escape/Ctrl+C return Error::Cancelled.
     /// # Errors
-    /// Returns cancellation, terminal or theme errors. Parse/validation errors are retried in the prompt.
+    /// Returns configuration, cancellation, terminal or theme errors. Invalid answers are retried in the prompt.
     pub fn interact(self) -> Result<T> {
         self.interact_on(&Term::buffered_stderr())
     }
     /// Read input on stderr, returning None on Escape/Ctrl+C.
     /// # Errors
-    /// Returns terminal or theme errors.
+    /// Returns configuration, terminal or theme errors.
     pub fn interact_opt(self) -> Result<Option<T>> {
         self.interact_on_opt(&Term::buffered_stderr())
     }
     /// Read typed input using a chosen terminal.
     /// # Errors
-    /// Returns cancellation, terminal or theme errors.
+    /// Returns configuration, cancellation, terminal or theme errors.
     pub fn interact_on(self, term: &Term) -> Result<T> {
         self.interact_on_opt(term)?.ok_or(Error::Cancelled)
     }
     /// Read optional input using a chosen terminal.
     /// # Errors
-    /// Returns terminal or theme errors; unattended terminals are rejected.
-    pub fn interact_on_opt(self, term: &Term) -> Result<Option<T>> {
+    /// Returns configuration, terminal or theme errors. Invalid constraints are checked before terminal attendance.
+    pub fn interact_on_opt(mut self, term: &Term) -> Result<Option<T>> {
+        let presentation = self.constraints.prepare(self.default.as_ref())?;
         if !term.is_term() {
             return Err(Error::NotTerminal);
         }
@@ -172,12 +230,14 @@ where
             show_default,
             report,
             validators,
+            constraints,
         } = self;
         let mut editor = Editor::new(initial);
         let mut submission = Submission {
             default,
             validators,
             allow_empty,
+            constraints,
         };
         let view = view::View {
             prompt: &prompt,
@@ -185,6 +245,7 @@ where
             theme,
             default_text: default_text.as_deref(),
             show_default,
+            constraints: presentation,
         };
         let mut session = session::Session::new(|operation| session::terminal(term, operation));
         let accepted = drive(
@@ -208,13 +269,13 @@ where
     }
     /// Alias for interact; the same Unicode-aware editor is used.
     /// # Errors
-    /// Returns cancellation, terminal or theme errors.
+    /// Returns configuration, cancellation, terminal or theme errors.
     pub fn interact_text(self) -> Result<T> {
         self.interact()
     }
     /// Alias for interact_on; the same Unicode-aware editor is used.
     /// # Errors
-    /// Returns cancellation, terminal or theme errors.
+    /// Returns configuration, cancellation, terminal or theme errors.
     pub fn interact_text_on(self, term: &Term) -> Result<T> {
         self.interact_on(term)
     }
@@ -224,6 +285,7 @@ struct Submission<'a, T> {
     default: Option<T>,
     validators: Vec<Validator<'a, T>>,
     allow_empty: bool,
+    constraints: Constraints<T>,
 }
 impl<T: FromStr> Submission<'_, T>
 where
@@ -232,6 +294,7 @@ where
     fn submit(&mut self, text: &str) -> std::result::Result<T, String> {
         if text.is_empty() {
             if let Some(value) = &self.default {
+                self.constraints.validate(value)?;
                 for validator in &mut self.validators {
                     validator(value)?;
                 }
@@ -242,6 +305,7 @@ where
             }
         }
         let value = text.parse::<T>().map_err(|error| error.to_string())?;
+        self.constraints.validate(&value)?;
         for validator in &mut self.validators {
             validator(&value)?;
         }

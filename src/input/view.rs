@@ -1,6 +1,7 @@
-use super::editor::Editor;
+use super::{constraints::Presentation, editor::Editor};
 use crate::{
-    ContextPosition, DefaultDisplay, HeadingOverflow, InputPosition, PromptLayout, Result,
+    ContextPosition, CounterPosition, DefaultDisplay, HeadingOverflow, InputPosition, PromptLayout,
+    Result,
     layout::{
         PromptMetadata,
         blocks::{self, Blocks},
@@ -23,6 +24,7 @@ pub(super) struct View<'a> {
     pub theme: &'a dyn Theme,
     pub default_text: Option<&'a str>,
     pub show_default: bool,
+    pub constraints: Presentation,
 }
 
 impl View<'_> {
@@ -72,26 +74,65 @@ impl View<'_> {
     pub fn frame(&self, editor: &mut Editor, rows: usize, cols: usize) -> Result<InputFrame> {
         let width = cols.saturating_sub(1);
         let budget = rows.saturating_sub(1).max(1);
-        let wrap = blocks::wraps(self.prompt, self.layout, false);
+        // Feedback temporarily hides guidance, but must not move an Auto editor back inline.
+        let guidance = !self.constraints.hint.is_empty()
+            && self.layout.constraint_hints_position != ContextPosition::Hidden;
+        let wrap = blocks::wraps(self.prompt, self.layout, guidance);
         let mut blocks = Blocks::default();
         blocks.help(self.prompt, self.layout, width, wrap);
-        blocks.keybindings(
-            blocks::bindings(&[
-                ("←→", "move"),
-                ("Home/End", "jump"),
-                ("Backspace/Delete", "edit"),
-                ("Enter", "accept"),
-                ("Esc", "cancel"),
-            ]),
-            self.layout,
-            width,
-            wrap,
-        );
-        let question = blocks.question(self.prompt, self.layout);
+        if guidance && editor.feedback.is_none() {
+            blocks.place(
+                self.layout
+                    .help_style
+                    .apply_to(&self.constraints.hint)
+                    .to_string(),
+                self.layout.constraint_hints_position,
+                width,
+                wrap,
+            );
+        }
+        let counter = if self.constraints.counter == CounterPosition::None {
+            None
+        } else {
+            let (text, valid) = self.constraints.count(&editor.buffer);
+            let style = console::Style::new().for_stderr();
+            let mut style = if valid { style.green() } else { style.red() };
+            if self.constraints.counter == CounterPosition::Footer {
+                style = style.dim();
+            }
+            Some(style.apply_to(text).to_string())
+        };
+        let mut keys = blocks::bindings(&[
+            ("←→", "move"),
+            ("Home/End", "jump"),
+            ("Backspace/Delete", "edit"),
+            ("Enter", "accept"),
+            ("Esc", "cancel"),
+        ]);
+        if self.constraints.counter == CounterPosition::Footer
+            && let Some(counter) = &counter
+        {
+            if self.layout.keybindings_position == ContextPosition::Footer {
+                keys = format!("{counter} · {keys}");
+            } else {
+                blocks.place(counter.clone(), ContextPosition::Footer, width, wrap);
+            }
+        }
+        blocks.keybindings(keys, self.layout, width, wrap);
+        let mut question = blocks.question(self.prompt, self.layout);
+        if self.constraints.counter == CounterPosition::Prompt
+            && let Some(counter) = counter
+        {
+            if !question.is_empty() {
+                question.push(' ');
+            }
+            question.push_str(&isolated(&counter));
+        }
         let mut below = match self.layout.input_position {
             InputPosition::Auto => {
-                self.prompt.help_text().is_some()
-                    && self.layout.help_position != ContextPosition::Hidden
+                (self.prompt.help_text().is_some()
+                    && self.layout.help_position != ContextPosition::Hidden)
+                    || guidance
             }
             InputPosition::Inline => false,
             InputPosition::Below => true,

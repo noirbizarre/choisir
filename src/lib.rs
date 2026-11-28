@@ -43,7 +43,7 @@
 //! excluded from search and accepted summaries, and attached to original option identity.
 //!
 //! [`Input`] parses typed values with [`std::str::FromStr`], with no Clone or Display bound.
-//! Only configuring a typed default requires ToString. Its dim ghost preview stays outside
+//! Only configuring a typed default or value bound requires ToString. Its dim ghost preview stays outside
 //! the buffer: typing replaces it and clearing restores it. Empty Enter validates and returns
 //! the original default; without one, [`Input::allow_empty`] controls empty submission.
 //! Whitespace remains literal input. [`Input::with_initial_text`] sets actual editable prefill.
@@ -52,6 +52,10 @@
 //! Escape/Ctrl+C cancel (None for optional interaction); Q/Space are text and Tab is ignored.
 //! [`InputPosition::Auto`] places editing below headings with visible help, inline otherwise.
 //! [`DefaultDisplay::Hint`] selects theme-owned default hints instead of ghosts.
+//! Input has inclusive [`Input::min_value`]/[`Input::max_value`] constraints, and String inputs
+//! have grapheme-length limits and optional [`Input::counter`] displays. Built-ins run on Enter
+//! before custom validators. Feature `regex` enables whole-string pattern constraints.
+//! Constraint guidance uses [`PromptLayout::constraint_hints_position`] and is hidden by default.
 //! Custom input formatters must preserve layout-owned newlines for exact Below placement.
 
 #![warn(missing_docs)]

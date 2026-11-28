@@ -281,24 +281,28 @@ project belongs in the template, not here.
 
 ## Selection-specific validation
 
-The `fuzzy` feature must remain optional. Alongside the normal Rust checks, use:
+The `fuzzy` and `regex` features must remain optional. Alongside the normal Rust checks, use:
 
 ```bash
 mise exec -- cargo nextest run --all-targets --no-default-features
 mise exec -- cargo nextest run --all-targets --no-default-features --features fuzzy
+mise exec -- cargo nextest run --all-targets --no-default-features --features regex
+mise exec -- cargo nextest run --all-targets --all-features
 mise exec -- cargo test --doc --all-features
 mise exec -- cargo doc --no-deps --all-features
 mise exec -- cargo tree --no-default-features -e normal
 ```
 
-The last command must not include Frizbee, fuzzy-matcher or Indicatif. All-target testing compiles the
+The last command must not include regex, Frizbee, fuzzy-matcher or Indicatif. All-target testing compiles the
 examples, including fuzzy examples when enabled. State transitions, key decoding and frame layout have
 deterministic unit tests; public API tests do not require a real terminal.
 
 Input has deterministic grapheme-editor, typed-submission, layout and cursor-aware session tests in
 `src/input/tests.rs`. Changes to terminal interaction also warrant a real PTY smoke check for Ctrl+C,
 terminal-mode/cursor restoration, shorter ghost replacement and stdout redirection. Keep PTY tooling out of
-ordinary build dependencies. Input uses Dialoguer's Theme and InputValidator traits; Password remains Dialoguer-owned.
+ordinary build dependencies. Built-in Input constraints are checked on Enter against original typed values;
+rendering counts graphemes but never calls mutable validators or matches patterns. Pattern tests/API are gated
+by `regex`. Input uses Dialoguer's Theme and InputValidator traits; Password remains Dialoguer-owned.
 Custom input formatters must preserve layout-owned newlines for exact Below editor placement.
 Below confirmation formatters must preserve the supplied layout newline and private boundary exactly once;
 forwarding the prompt argument verbatim supports multiline headings and controls. Inline mode needs no boundary.
@@ -319,9 +323,9 @@ mise run demo constraints     # Build examples, validate tapes and regenerate on
 
 Demo names are `select`, `select-fuzzy`, `multi-select`, `constraints`, `minimal-theme`, `dialoguer-prompts`, `inline-confirm`,
 `prompt-layouts`, `layout-constraints`, `description-layouts`, `described-multi-select`, `input-ghost`,
-`input-validation` and `input-layouts`.
+`input-validation`, `input-layouts` and `input-constraints`.
 Both recording tasks build all examples
-with fuzzy search enabled before recording. Use `mise run examples:build` to build examples on their own, and
+with all features enabled before recording. Use `mise run examples:build` to build examples on their own, and
 `mise run example <name>` to run any example interactively; `mise run example --help` lists the available names.
 Bulk regeneration stops at the first failed recording and returns its failure status.
 
