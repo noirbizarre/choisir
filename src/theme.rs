@@ -1,4 +1,4 @@
-//! Selection-focused presets implementing Dialoguer's existing [`Theme`] trait.
+//! Presets implementing Dialoguer's existing [`Theme`] trait.
 //!
 //! [`MinimalTheme`] is choisir's default. Its styles are configurable independently;
 //! applications can also supply any other Dialoguer theme with `with_theme`.
@@ -19,20 +19,21 @@ use console::Style;
 use dialoguer::theme::Theme;
 use std::fmt;
 
-/// Bold questions with a blue `›`, a yellow focus marker, and green checked values.
+/// White-bold questions with blue separators, yellow focus markers, and green values.
 ///
 /// Focus and selection are independent: focusing a row does not recolor its label.
 /// Checked rows use `✔`; unchecked rows use neutral `⬚`. Single selections use
 /// a focus marker and no checkbox. choisir supplies the outer one-space indent.
 /// Yellow search highlights override the base label style only within matches.
 ///
-/// Styles target stderr and respect console's color settings. Other Dialoguer
-/// prompt hooks inherit the trait defaults; this preset specializes selections.
+/// Questions end in `›` while waiting and `·` once answered, including Dialoguer's
+/// Confirm and Input prompts. No question-mark prefix or colon is added.
+/// Styles target stderr and respect console's color settings.
 #[derive(Clone, Debug)]
 pub struct MinimalTheme {
-    /// Question style (default: bold).
+    /// Question style (default: white and bold).
     pub prompt_style: Style,
-    /// Trailing `›` style for an interactive question (default: blue).
+    /// Interactive `›` and answered `·` separator style (default: blue).
     pub prompt_suffix_style: Style,
     /// Active `>` marker style (default: yellow).
     pub focus_style: Style,
@@ -51,7 +52,7 @@ impl MinimalTheme {
     /// Construct the default preset without allocating.
     pub const fn new() -> Self {
         Self {
-            prompt_style: Style::new().for_stderr().bold(),
+            prompt_style: Style::new().for_stderr().white().bold(),
             prompt_suffix_style: Style::new().for_stderr().blue(),
             focus_style: Style::new().for_stderr().yellow(),
             checked_style: Style::new().for_stderr().green(),
@@ -67,6 +68,22 @@ impl MinimalTheme {
         } else {
             " ".into()
         }
+    }
+
+    fn heading(
+        &self,
+        f: &mut dyn fmt::Write,
+        prompt: &str,
+        hint: Option<&str>,
+        separator: &str,
+    ) -> fmt::Result {
+        if !prompt.is_empty() {
+            write!(f, "{} ", styled_text(&self.prompt_style, prompt))?;
+        }
+        if let Some(hint) = hint {
+            write!(f, "{hint} ")?;
+        }
+        write!(f, "{}", self.prompt_suffix_style.apply_to(separator))
     }
 }
 
@@ -89,15 +106,57 @@ fn styled_text(style: &Style, text: &str) -> String {
 
 impl Theme for MinimalTheme {
     fn format_prompt(&self, f: &mut dyn fmt::Write, prompt: &str) -> fmt::Result {
-        if prompt.is_empty() {
-            return Ok(());
+        self.heading(f, prompt, None, "›")
+    }
+
+    fn format_input_prompt(
+        &self,
+        f: &mut dyn fmt::Write,
+        prompt: &str,
+        default: Option<&str>,
+    ) -> fmt::Result {
+        let hint = default.map(|value| format!("[{value}]"));
+        self.heading(f, prompt, hint.as_deref(), "›")?;
+        // Dialoguer writes editable input immediately after this prompt.
+        f.write_str(" ")
+    }
+
+    fn format_input_prompt_selection(
+        &self,
+        f: &mut dyn fmt::Write,
+        prompt: &str,
+        selection: &str,
+    ) -> fmt::Result {
+        self.format_select_prompt_selection(f, prompt, selection)
+    }
+
+    fn format_confirm_prompt(
+        &self,
+        f: &mut dyn fmt::Write,
+        prompt: &str,
+        default: Option<bool>,
+    ) -> fmt::Result {
+        let hint = match default {
+            None => "[y/n]",
+            Some(true) => "[Y/n]",
+            Some(false) => "[y/N]",
+        };
+        self.heading(f, prompt, Some(hint), "›")?;
+        f.write_str(" ")
+    }
+
+    fn format_confirm_prompt_selection(
+        &self,
+        f: &mut dyn fmt::Write,
+        prompt: &str,
+        selection: Option<bool>,
+    ) -> fmt::Result {
+        match selection {
+            Some(value) => {
+                self.format_select_prompt_selection(f, prompt, if value { "yes" } else { "no" })
+            }
+            None => self.format_multi_select_prompt_selection(f, prompt, &[]),
         }
-        write!(
-            f,
-            "{} {}",
-            styled_text(&self.prompt_style, prompt),
-            self.prompt_suffix_style.apply_to("›")
-        )
     }
 
     fn format_select_prompt_item(
@@ -153,15 +212,9 @@ impl Theme for MinimalTheme {
         prompt: &str,
         selections: &[&str],
     ) -> fmt::Result {
-        if !prompt.is_empty() {
-            // The chevron signals an interactive question, not an accepted answer.
-            f.write_str(&styled_text(&self.prompt_style, prompt))?;
-            f.write_str(": ")?;
-        }
+        self.heading(f, prompt, None, "·")?;
         for (index, selection) in selections.iter().enumerate() {
-            if index > 0 {
-                f.write_str(", ")?;
-            }
+            f.write_str(if index == 0 { " " } else { ", " })?;
             f.write_str(&styled_text(&self.selected_label_style, selection))?;
         }
         Ok(())
@@ -240,8 +293,11 @@ mod tests {
         theme.format_select_prompt(&mut output, "Services").unwrap();
         assert_eq!(console::strip_ansi_codes(&output), "Services ›");
         output.clear();
+        theme.format_sort_prompt(&mut output, "Services").unwrap();
+        assert_eq!(console::strip_ansi_codes(&output), "Services ›");
+        output.clear();
         theme.format_prompt(&mut output, "").unwrap();
-        assert!(output.is_empty());
+        assert_eq!(console::strip_ansi_codes(&output), "›");
     }
 
     #[test]
@@ -288,8 +344,9 @@ mod tests {
         assert_eq!(
             output,
             format!(
-                "{}: {}, {}",
+                "{} {} {}, {}",
                 theme.prompt_style.apply_to("Services"),
+                theme.prompt_suffix_style.apply_to("·"),
                 theme.selected_label_style.apply_to("API"),
                 theme.selected_label_style.apply_to("Worker")
             )
@@ -300,7 +357,67 @@ mod tests {
             .unwrap();
         assert_eq!(
             output,
-            theme.selected_label_style.apply_to("API").to_string()
+            format!(
+                "{} {}",
+                theme.prompt_suffix_style.apply_to("·"),
+                theme.selected_label_style.apply_to("API")
+            )
+        );
+    }
+
+    #[test]
+    fn input_and_confirm_prompts_share_white_bold_questions_and_blue_separators() {
+        let theme = forced();
+        let question = "\x1b[37m\x1b[1mQuestion\x1b[0m";
+        let mut output = String::new();
+        for (default, hint) in [(None, ""), (Some("value"), "[value] ")] {
+            output.clear();
+            theme
+                .format_input_prompt(&mut output, "Question", default)
+                .unwrap();
+            assert_eq!(output, format!("{question} {hint}\x1b[34m›\x1b[0m "));
+        }
+        for (default, hint) in [
+            (None, "[y/n]"),
+            (Some(true), "[Y/n]"),
+            (Some(false), "[y/N]"),
+        ] {
+            output.clear();
+            theme
+                .format_confirm_prompt(&mut output, "Question", default)
+                .unwrap();
+            assert_eq!(output, format!("{question} {hint} \x1b[34m›\x1b[0m "));
+        }
+        output.clear();
+        theme
+            .format_input_prompt_selection(&mut output, "Question", "value")
+            .unwrap();
+        assert_eq!(
+            output,
+            format!("{question} \x1b[34m·\x1b[0m \x1b[32mvalue\x1b[0m")
+        );
+        for (value, answer) in [(true, "yes"), (false, "no")] {
+            output.clear();
+            theme
+                .format_confirm_prompt_selection(&mut output, "Question", Some(value))
+                .unwrap();
+            assert_eq!(
+                output,
+                format!("{question} \x1b[34m·\x1b[0m \x1b[32m{answer}\x1b[0m")
+            );
+        }
+        output.clear();
+        theme
+            .format_confirm_prompt_selection(&mut output, "Question", None)
+            .unwrap();
+        assert_eq!(console::strip_ansi_codes(&output), "Question ·");
+        output.clear();
+        theme
+            .format_sort_prompt_selection(&mut output, "Question", &["value"])
+            .unwrap();
+        assert_eq!(
+            output,
+            format!("{question} \x1b[34m·\x1b[0m \x1b[32mvalue\x1b[0m")
         );
     }
 }

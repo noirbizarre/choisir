@@ -133,10 +133,11 @@ errors, checked before opening a terminal. Terminal and custom-theme failures ar
 
 ### Dialoguer themes and terminals
 
-The default `choisir::theme::MinimalTheme` uses a bold question with a blue `›` suffix and no `?` prefix,
+The default `choisir::theme::MinimalTheme` uses a white-bold question with a blue `›` suffix and no `?` prefix,
 a yellow `>` focus marker, neutral unchecked boxes and labels, and green checked boxes and values.
 Focus does not recolor a label.
 Yellow search matches retain their highlighting within checked values.
+Once answered, the blue `›` becomes a blue `·` and answer values are green, with no colon separator.
 
 ![MinimalTheme with independent focus and selection styles](docs/assets/minimal-theme.gif)
 
@@ -153,10 +154,15 @@ let selection = MultiSelect::new().with_theme(&theme).item(1, "API");
 ```
 
 Pass any `&dyn dialoguer::theme::Theme` with `.with_theme(&theme)`, including Dialoguer's `SimpleTheme` or
-`ColorfulTheme`. MinimalTheme specializes selection prompts; other Dialoguer prompt hooks use the trait defaults.
+`ColorfulTheme`. MinimalTheme applies the same question and answer styling to Dialoguer's Confirm and Input,
+including their default-value hints. Dialoguer's password hooks delegate to the input formatters.
 choisir uses Dialoguer 0.12 and console 0.16. The standard select/multiselect theme hooks format prompts,
 options, errors and final answers; descriptions, match highlighting and help use choisir's compact default layout.
 See `dialoguer_confirm` for custom Confirm labels beside a choisir widget.
+
+![Dialoguer Input and Confirm using MinimalTheme](docs/assets/dialoguer-prompts.gif)
+
+Run `mise run example dialoguer_prompts` to see standard Dialoguer prompts with this presentation.
 
 #### Custom label formatting
 
@@ -216,6 +222,7 @@ cargo run --example multi_select_constraints
 cargo run --example multi_select_fuzzy --features fuzzy
 cargo run --example multi_select_invert
 cargo run --example dialoguer_confirm
+cargo run --example dialoguer_prompts
 cargo run --example minimal_theme
 cargo run --example custom_theme
 ```

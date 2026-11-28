@@ -178,7 +178,7 @@ mod tests {
         )));
         assert_eq!(
             console::strip_ansi_codes(&output),
-            "Services: API — serves HTTP requests"
+            "Services · API — serves HTTP requests"
         );
     }
 }
