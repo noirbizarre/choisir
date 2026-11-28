@@ -130,13 +130,23 @@ jobs:
         shell: pwsh
         run: ./.github/actions/setup-windows/verify.ps1
 
-      - name: Run tests (with coverage)
+      - name: Run all-feature tests and examples (with coverage)
         env:
           # %m signatures can collide; %b separates builds, but LLVM cannot read build IDs on macOS.
           LLVM_PROFILE_FILE_NAME: ${{ runner.os == 'macOS' && '%m.profraw' || '%m-%b.profraw' }}
           # %b requires a build ID in each instrumented binary; Darwin keeps its native linker settings.
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C link-arg=/build-id' || runner.os == 'Linux' && '-C link-arg=-Wl,--build-id=sha1' || '' }}
-        run: cargo llvm-cov nextest --profile ci --lcov --output-path lcov.info
+        run: cargo llvm-cov nextest --profile ci --lcov --output-path lcov.info --all-targets --all-features
+
+      # Separate profiles preserve both feature runs' JUnit reports for Codecov.
+      - name: Test without default features
+        run: cargo nextest run --profile ci-no-default --all-targets --no-default-features
+
+      # nextest does not execute Rustdoc examples.
+      - name: Test documentation in both feature configurations
+        run: |
+          cargo test --doc --no-default-features
+          cargo test --doc --all-features
 
       # Debug runs need raw inputs even when a corrupt profile prevents generating lcov.info.
       - name: Upload coverage artifacts
@@ -198,8 +208,7 @@ jobs:
         with:
           cache-generation: msrv-v1
 
-      # `check`, not `test`: dev-dependencies routinely require a newer
-      # toolchain than the crate itself, and the MSRV is a promise about
-      # consuming the library, not about developing it.
+      # Compile every target and optional feature on the advertised minimum,
+      # without running the test suite again.
       - name: Check
-        run: mbx check --all-targets
+        run: mbx check --all-targets --all-features

@@ -14,3 +14,10 @@ final-status-level = "slow"
 
 [profile.ci.junit]
 path = "junit.xml"
+
+[profile.ci-no-default]
+inherits = "ci"
+
+[profile.ci-no-default.junit]
+# Paths are profile-relative; keep both reports in the directory uploaded to Codecov.
+path = "../ci/junit-no-default.xml"
