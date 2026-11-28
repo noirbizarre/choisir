@@ -133,8 +133,9 @@ errors, checked before opening a terminal. Terminal and custom-theme failures ar
 
 ### Dialoguer themes and terminals
 
-The default `choisir::theme::MinimalTheme` uses a bold question without a `?` prefix, a yellow `>` focus marker,
-neutral unchecked boxes and labels, and green checked boxes and values. Focus does not recolor a label.
+The default `choisir::theme::MinimalTheme` uses a bold question with a blue `›` suffix and no `?` prefix,
+a yellow `>` focus marker, neutral unchecked boxes and labels, and green checked boxes and values.
+Focus does not recolor a label.
 Yellow search matches retain their highlighting within checked values.
 
 ![MinimalTheme with independent focus and selection styles](docs/assets/minimal-theme.gif)

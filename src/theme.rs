@@ -19,7 +19,7 @@ use console::Style;
 use dialoguer::theme::Theme;
 use std::fmt;
 
-/// Bold questions, a yellow focus marker, and green checked values.
+/// Bold questions with a blue `›`, a yellow focus marker, and green checked values.
 ///
 /// Focus and selection are independent: focusing a row does not recolor its label.
 /// Checked rows use `✔`; unchecked rows use neutral `⬚`. Single selections use
@@ -32,6 +32,8 @@ use std::fmt;
 pub struct MinimalTheme {
     /// Question style (default: bold).
     pub prompt_style: Style,
+    /// Trailing `›` style for an interactive question (default: blue).
+    pub prompt_suffix_style: Style,
     /// Active `>` marker style (default: yellow).
     pub focus_style: Style,
     /// Checked `✔` style (default: green).
@@ -50,6 +52,7 @@ impl MinimalTheme {
     pub const fn new() -> Self {
         Self {
             prompt_style: Style::new().for_stderr().bold(),
+            prompt_suffix_style: Style::new().for_stderr().blue(),
             focus_style: Style::new().for_stderr().yellow(),
             checked_style: Style::new().for_stderr().green(),
             unchecked_style: Style::new().for_stderr(),
@@ -86,7 +89,15 @@ fn styled_text(style: &Style, text: &str) -> String {
 
 impl Theme for MinimalTheme {
     fn format_prompt(&self, f: &mut dyn fmt::Write, prompt: &str) -> fmt::Result {
-        f.write_str(&styled_text(&self.prompt_style, prompt))
+        if prompt.is_empty() {
+            return Ok(());
+        }
+        write!(
+            f,
+            "{} {}",
+            styled_text(&self.prompt_style, prompt),
+            self.prompt_suffix_style.apply_to("›")
+        )
     }
 
     fn format_select_prompt_item(
@@ -143,7 +154,8 @@ impl Theme for MinimalTheme {
         selections: &[&str],
     ) -> fmt::Result {
         if !prompt.is_empty() {
-            self.format_prompt(f, prompt)?;
+            // The chevron signals an interactive question, not an accepted answer.
+            f.write_str(&styled_text(&self.prompt_style, prompt))?;
             f.write_str(": ")?;
         }
         for (index, selection) in selections.iter().enumerate() {
@@ -164,6 +176,7 @@ mod tests {
         let theme = MinimalTheme::new();
         MinimalTheme {
             prompt_style: theme.prompt_style.force_styling(true),
+            prompt_suffix_style: theme.prompt_suffix_style.force_styling(true),
             focus_style: theme.focus_style.force_styling(true),
             checked_style: theme.checked_style.force_styling(true),
             unchecked_style: theme.unchecked_style.force_styling(true),
@@ -210,16 +223,25 @@ mod tests {
     }
 
     #[test]
-    fn questions_are_bold_without_prefixes_or_suffixes() {
+    fn bold_questions_end_with_a_separately_styled_blue_chevron() {
         let theme = forced();
         let mut output = String::new();
         theme
             .format_multi_select_prompt(&mut output, "Services")
             .unwrap();
-        assert_eq!(output, theme.prompt_style.apply_to("Services").to_string());
+        assert_eq!(
+            output,
+            format!(
+                "{} \x1b[34m›\x1b[0m",
+                theme.prompt_style.apply_to("Services")
+            )
+        );
         output.clear();
         theme.format_select_prompt(&mut output, "Services").unwrap();
-        assert_eq!(console::strip_ansi_codes(&output), "Services");
+        assert_eq!(console::strip_ansi_codes(&output), "Services ›");
+        output.clear();
+        theme.format_prompt(&mut output, "").unwrap();
+        assert!(output.is_empty());
     }
 
     #[test]

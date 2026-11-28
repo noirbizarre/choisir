@@ -2,7 +2,7 @@
 //!
 //! Values need neither `Clone` nor `Display`: labels and descriptions are independent.
 //! Standard prompts belong to Dialoguer; progress belongs to the consuming application.
-//! The default [`theme::MinimalTheme`] uses bold questions, yellow focus markers,
+//! The default [`theme::MinimalTheme`] uses bold questions with a blue `›`, yellow focus markers,
 //! and green checked values. Its styles can be customized, or any Dialoguer theme supplied.
 //!
 //! ```no_run

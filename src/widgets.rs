@@ -247,7 +247,7 @@ mod tests {
         for theme in [single.options.theme, multiple.options.theme] {
             let mut prompt = String::new();
             theme.format_prompt(&mut prompt, "Services").unwrap();
-            assert_eq!(console::strip_ansi_codes(&prompt), "Services");
+            assert_eq!(console::strip_ansi_codes(&prompt), "Services ›");
             let mut item = String::new();
             theme
                 .format_multi_select_prompt_item(&mut item, "API", true, false)
