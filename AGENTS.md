@@ -21,6 +21,8 @@ checks is a comment, and it will be violated.
 5. **Confirm returns bool and respects Dialoguer-style builders** — enforced by `src/confirm.rs` and public API tests.
 6. **Prompt context is separately styled, omitted from summaries and physically cleared** — enforced by
    `src/layout/tests.rs` and session transcript tests in `src/interaction.rs`.
+7. **Descriptions retain option identity, stay independent of label styling and do not affect search/summaries** —
+   enforced by `src/layout/description_tests.rs` and widget extraction tests.
 
 ## Layout
 

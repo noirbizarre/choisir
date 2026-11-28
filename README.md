@@ -132,6 +132,54 @@ An empty option list, invalid original indices, impossible bounds or excessive p
 errors, checked before opening a terminal. Terminal and custom-theme failures are typed errors implementing
 `miette::Diagnostic` with recovery hints.
 
+### Option descriptions
+
+`item_with_description` keeps explanatory text separate from the label and typed value for both widgets.
+Descriptions are dimmed and placed on an indented row by default; choose `DescriptionPosition::Inline`
+through the same `PromptLayout` that configures question help, counters and keyboard hints:
+
+```rust
+use choisir::{DescriptionPosition, PromptLayout, Select};
+
+let selection = Select::new()
+    .with_prompt("Project shape")
+    .with_help("Choose a Rust project structure")
+    .layout(PromptLayout {
+        description_position: DescriptionPosition::Inline,
+        ..Default::default()
+    })
+    .item_with_description(1, "Library", "A public Rust API")
+    .item_with_description(2, "Binary", "A command-line application");
+```
+
+Inline descriptions share one physical row with their label, using ` - ` by default. The full themed label
+(including focus marker and checkbox) gets priority; the remaining description is truncated with `…` as needed.
+If the complete separator plus description output cannot fit, the description is omitted. CJK, combining marks
+and emoji are truncated at grapheme boundaries. Inline descriptions do not wrap, even with heading wrapping enabled.
+
+Configure `description_style` and `description_separator` independently of question/help styling.
+`DescriptionPosition::Below` retains the separate, clipped description row. `PromptLayout::legacy()` restores
+plain Below descriptions as well as its existing heading policy. Empty or sanitized-empty descriptions add no
+separator or extra row, and untrusted description/separator content is sanitized before styling.
+
+Descriptions stay dim for focused/unfocused and checked/unchecked rows without recoloring labels or yellow
+search matches. **Search and accepted summaries use labels only**. Duplicate labels can carry different
+descriptions and values, and defaults/selections retain original input identity and result order.
+
+`DescriptionPosition::Inline` differs from `Select::inline()`, which requests horizontal choices.
+A visible nonempty description forces those choices back to a vertical list in either description mode.
+Multiline item themes retain their rows and display the description Below for that item.
+
+```bash
+mise run example select_descriptions
+mise run example multi_select_descriptions
+mise run example description_layouts
+```
+
+![Below, inline, custom and legacy descriptions with horizontal fallback](docs/assets/description-layouts.gif)
+
+![Inline descriptions combined with prompt help, counters, constraints and filtering](docs/assets/described-multi-select.gif)
+
 ### Prompt help and layout
 
 Select, MultiSelect and Confirm share `.with_help(...)` and `.layout(PromptLayout)` builders. The question and
@@ -196,9 +244,9 @@ mise run example confirm_help
 
 ![Below-heading help, prompt counter and optional limit guidance](docs/assets/layout-constraints.gif)
 
-This shared layout work implements [#1](https://github.com/noirbizarre/choisir/issues/1). Structured text input,
-ghost defaults and conditional editable-line placement are tracked in [#6](https://github.com/noirbizarre/choisir/issues/6);
-inline option descriptions are tracked separately in [#5](https://github.com/noirbizarre/choisir/issues/5).
+Shared prompt layout ([#1](https://github.com/noirbizarre/choisir/issues/1)) and structured option descriptions
+([#5](https://github.com/noirbizarre/choisir/issues/5)) use the same layout and frame engine. Structured text input,
+ghost defaults and conditional editable-line placement remain tracked in [#6](https://github.com/noirbizarre/choisir/issues/6).
 
 ### Confirmation buttons
 
@@ -248,7 +296,8 @@ mise run example confirm_options
 For arbitrary typed choices, `Select::inline()` places a small set of choices beside the question.
 `Select::shortcuts(&[('c', 0), ('e', 1)])` binds case-insensitive ASCII keys to original input indices for
 immediate confirmation. Shortcuts require disabled search and unique printable ASCII keys (excluding Space).
-Descriptions, multiline item themes or insufficient width fall back to the vertical layout.
+Nonempty descriptions in either description position, multiline item themes or insufficient width fall back
+to the vertical layout.
 These general-purpose inline choices use the select-item theme hook; Confirm uses its own confirmation hooks.
 
 ### Dialoguer themes and terminals
@@ -293,6 +342,8 @@ For different colors, change MinimalTheme's style fields. For different formatti
 Dialoguer's `Theme` item hooks and delegate the finished label to a wrapped MinimalTheme. The
 [`custom_theme` example](examples/custom_theme.rs) colors only a checked service's name green; its annotation
 stays neutral, dim and italic, while the preset supplies the yellow focus marker and styled checkbox.
+Those intentional label parts participate in search and summaries. Use `item_with_description` for explanatory
+text that should instead remain separate, independently styled, and excluded from search and summaries.
 
 Set the wrapped theme's base label styles to neutral so it does not color the whole label:
 
@@ -339,12 +390,15 @@ cargo run --example select_basic
 cargo run --example select_help
 cargo run --example prompt_layouts
 cargo run --example select_typed
+cargo run --example select_descriptions
+cargo run --example description_layouts
 cargo run --example select_typeahead
 cargo run --example select_fuzzy --features fuzzy
 cargo run --example multi_select_basic
 cargo run --example multi_select_preselected
 cargo run --example multi_select_constraints
 cargo run --example multi_select_layout
+cargo run --example multi_select_descriptions
 cargo run --example multi_select_fuzzy --features fuzzy
 cargo run --example multi_select_invert
 cargo run --example dialoguer_confirm

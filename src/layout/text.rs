@@ -101,6 +101,18 @@ pub(crate) fn lines(text: &str, width: usize) -> Vec<String> {
     rows.into_iter().map(|row| truncate(&row, width)).collect()
 }
 
+pub(crate) fn ellipsize(text: &str, width: usize) -> String {
+    if console::measure_text_width(text) <= width {
+        return text.into();
+    }
+    let ellipsis = "…";
+    let size = console::measure_text_width(ellipsis);
+    if width < size {
+        return String::new();
+    }
+    format!("{}{ellipsis}", truncate(text, width - size))
+}
+
 pub(crate) fn wrapped_lines(text: &str, width: usize) -> Vec<String> {
     if width == 0 {
         return vec![String::new()];

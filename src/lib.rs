@@ -34,6 +34,9 @@
 //! keyboard hints and optional constraint guidance. Summaries contain only the
 //! question and accepted values. [`HeadingOverflow`] controls wrapping, while
 //! [`PromptLayout::legacy`] provides above-question help and truncating headings.
+//! Structured option descriptions use [`DescriptionPosition`] in the same layout:
+//! Below by default, or Inline with label-first ellipsis. Descriptions are dimmed,
+//! excluded from search and accepted summaries, and attached to original option identity.
 
 #![warn(missing_docs)]
 
@@ -50,7 +53,7 @@ mod widgets;
 
 pub use confirm::Confirm;
 pub use error::{Error, Result};
-pub use layout::{ContextPosition, HeadingOverflow, PromptLayout};
+pub use layout::{ContextPosition, DescriptionPosition, HeadingOverflow, PromptLayout};
 pub use render::CounterPosition;
 pub use state::SearchMode;
 pub use widgets::{MultiSelect, Select};

@@ -1,8 +1,21 @@
-//! Prompt-level context placement, independent of selection state and Dialoguer themes.
+//! Prompt context and option description layout, independent of selection state and Dialoguer themes.
 use console::Style;
 use std::borrow::Cow;
 
+pub(crate) mod description;
 pub(crate) mod text;
+
+/// Placement of structured option descriptions, independent of horizontal choices.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DescriptionPosition {
+    /// Keep the description on its own indented, clipped row (default).
+    #[default]
+    Below,
+    /// Append to a single-line themed label, truncating the description with `…`.
+    /// Multiline item themes retain their output and use Below for that item.
+    Inline,
+}
 
 /// Where contextual information appears relative to the question and choices.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,6 +56,8 @@ pub enum HeadingOverflow {
 /// to a dim inline annotation with ` - `; keyboard hints default to the footer.
 /// Proactive constraint hints are opt-in. Validation errors remain visible below
 /// choices. Completed summaries always omit all contextual information.
+/// Structured option descriptions are dimmed Below by default. Inline descriptions
+/// keep one physical row, prioritizing the label and ellipsizing explanatory text.
 ///
 /// ```no_run
 /// use choisir::{ContextPosition, PromptLayout, Select};
@@ -66,8 +81,17 @@ pub struct PromptLayout {
     /// Placement of proactive selection-limit guidance (default: Hidden).
     /// Does not suppress red validation errors when the selected count is invalid.
     pub constraint_hints_position: ContextPosition,
-    /// Overflow policy (default: Auto). Tiny frames prioritize interaction over context.
+    /// Heading/context overflow policy (default: Auto). Does not wrap inline descriptions.
+    /// Tiny frames prioritize interaction over context.
     pub heading_overflow: HeadingOverflow,
+    /// Option description placement for Select/MultiSelect (default: Below).
+    /// Confirm ignores option-description settings.
+    pub description_position: DescriptionPosition,
+    /// Option description and inline separator style (default: dim terminal foreground).
+    pub description_style: Style,
+    /// Separator before an inline option description (default: ` - `).
+    /// Sanitized before display; omitted when the description is empty or cannot fit.
+    pub description_separator: Cow<'static, str>,
 }
 
 impl Default for PromptLayout {
@@ -79,17 +103,22 @@ impl Default for PromptLayout {
             keybindings_position: ContextPosition::Footer,
             constraint_hints_position: ContextPosition::Hidden,
             heading_overflow: HeadingOverflow::Auto,
+            description_position: DescriptionPosition::Below,
+            description_style: Style::new().for_stderr().dim(),
+            description_separator: Cow::Borrowed(" - "),
         }
     }
 }
 
 impl PromptLayout {
-    /// Above-question help and legacy truncating selection headings.
+    /// Above-question help, truncating selection headings and plain Below descriptions.
     /// Confirm retains its wrapped question/buttons presentation.
     pub fn legacy() -> Self {
         Self {
             help_position: ContextPosition::Above,
             heading_overflow: HeadingOverflow::Truncate,
+            description_position: DescriptionPosition::Below,
+            description_style: Style::new().for_stderr(),
             ..Self::default()
         }
     }
@@ -119,8 +148,8 @@ pub(crate) fn clean(text: &str) -> String {
         .collect()
 }
 
-// Explicit full-reset boundaries isolate context from an outer Theme's question
-// attributes. Unlike nested match-span resets, these must not restore the question style.
+// Explicit full-reset boundaries isolate auxiliary text from a Theme's question/label
+// attributes. Unlike nested match-span resets, these must not restore the outer style.
 pub(crate) fn isolated(text: &str) -> String {
     format!("\x1b[m{}\x1b[m", text.replace("\x1b[0m", "\x1b[m"))
 }
@@ -136,3 +165,6 @@ pub(crate) fn plain_boundaries(text: String) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod description_tests;

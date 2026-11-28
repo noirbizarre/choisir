@@ -1,0 +1,27 @@
+Output docs/assets/described-multi-select.gif
+Set Shell "bash"
+Set FontFamily "DejaVu Sans Mono"
+Set FontSize 18
+Set Columns 90
+Set Rows 18
+Set Theme "Catppuccin Mocha"
+Set TypingSpeed 180ms
+Set Framerate 10
+Set CursorBlink false
+Env PS1 "$ "
+Hide
+Type "clear"
+Enter
+Type "target/debug/examples/multi_select_descriptions"
+Enter
+Wait+Screen /Enable services/
+Show
+Sleep 1s
+Type "wor"
+Sleep 1s
+Space
+Sleep 1s
+Backspace 3
+Sleep 1500ms
+Enter
+Sleep 2s

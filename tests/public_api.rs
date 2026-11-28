@@ -7,12 +7,15 @@ struct OwnedValue;
 
 #[test]
 fn shared_prompt_layout_builders_accept_owned_values_and_cloneable_confirmations() {
-    use choisir::{ContextPosition, HeadingOverflow, PromptLayout};
+    use choisir::{ContextPosition, DescriptionPosition, HeadingOverflow, PromptLayout};
     let layout = PromptLayout {
         help_position: ContextPosition::Below,
         keybindings_position: ContextPosition::Hidden,
         help_separator: " | ".into(),
         heading_overflow: HeadingOverflow::Wrap,
+        description_position: DescriptionPosition::Inline,
+        description_style: console::Style::new().for_stderr().dim(),
+        description_separator: " :: ".into(),
         ..Default::default()
     };
     let _ = Select::new()

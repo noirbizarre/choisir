@@ -412,6 +412,105 @@ mod tests {
     }
 
     #[test]
+    fn description_rows_share_resize_and_session_cleanup_with_prompt_context() {
+        use crate::DescriptionPosition;
+        for position in [DescriptionPosition::Below, DescriptionPosition::Inline] {
+            for accept in [false, true] {
+                let mut items = items();
+                for item in &mut items {
+                    item.description = Some(format!("Details for option {}", item.value));
+                }
+                let mut state = State::new(&items, SearchMode::Disabled, false, 0, 4, 0);
+                state.active = Some(3);
+                let metadata = PromptMetadata {
+                    question: "Options".into(),
+                    help: Some(
+                        "Context explaining the choice while the terminal changes size".into(),
+                    ),
+                };
+                let layout = PromptLayout {
+                    help_position: ContextPosition::Footer,
+                    description_position: position,
+                    ..Default::default()
+                };
+                let context = RenderContext {
+                    prompt: &metadata,
+                    layout: &layout,
+                    theme: &SimpleTheme,
+                    counter: CounterPosition::None,
+                };
+                let events = RefCell::new(Vec::new());
+                let mut heights = Vec::new();
+                let mut previous = 0;
+                for (rows, cols) in [(24, 28), (24, 80), (7, 35)] {
+                    let frame =
+                        render::frame_configured(&items, &state, &context, rows, cols).unwrap();
+                    assert!(
+                        frame
+                            .iter()
+                            .any(|row| console::strip_ansi_codes(row).contains("Delta"))
+                    );
+                    heights.push(frame.len());
+                    redraw(
+                        &mut previous,
+                        &frame,
+                        |rows| {
+                            events.borrow_mut().push(Event::Clear(rows));
+                            Ok(())
+                        },
+                        |text| {
+                            events.borrow_mut().push(Event::Write(text.into()));
+                            Ok(())
+                        },
+                    )
+                    .unwrap();
+                }
+                assert_eq!(
+                    finish(
+                        &items,
+                        &state,
+                        &context,
+                        &mut previous,
+                        Ok(accept),
+                        |rows| {
+                            events.borrow_mut().push(Event::Clear(rows));
+                            Ok(())
+                        },
+                        |text| {
+                            events.borrow_mut().push(Event::Write(text.into()));
+                            Ok(())
+                        }
+                    )
+                    .unwrap(),
+                    accept
+                );
+                assert_eq!(previous, 0);
+                assert!(heights.windows(2).any(|pair| pair[0] != pair[1]));
+                let events = events.into_inner();
+                let clears: Vec<_> = events
+                    .iter()
+                    .filter_map(|event| {
+                        if let Event::Clear(rows) = event {
+                            Some(*rows)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                assert_eq!(
+                    clears,
+                    std::iter::once(0).chain(heights).collect::<Vec<_>>()
+                );
+                if accept {
+                    assert_eq!(events.last(), Some(&Event::Write("Options: Delta".into())));
+                } else {
+                    assert!(matches!(events.last(), Some(Event::Clear(_))));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn cursor_restoration_runs_on_normal_return_and_unwinding() {
         let restored = Cell::new(0);
         {

@@ -114,6 +114,8 @@ macro_rules! shared {
                 self
             }
             /// Add an option with contextual description (not searched).
+            /// Placement, style and separator are controlled by [`PromptLayout`].
+            /// Descriptions are omitted from accepted summaries.
             pub fn item_with_description(
                 mut self,
                 value: T,
@@ -207,7 +209,8 @@ shared!(MultiSelect, Vec<T>, true);
 
 impl<T> Select<'_, T> {
     /// Render a small set of choices as inline buttons beside the question.
-    /// Left/Right and Up/Down navigate; Enter confirms. Descriptions, multiline
+    /// Left/Right and Up/Down navigate; Enter confirms. Nonempty descriptions (even
+    /// with `DescriptionPosition::Inline`), multiline
     /// themes or insufficient width fall back to the regular vertical layout.
     /// The theme's select-item formatter supplies each button's content.
     pub fn inline(mut self) -> Self {
@@ -351,6 +354,112 @@ mod tests {
         let mut state = State::new(&o.items, o.search, false, 0, 2, o.default);
         assert!(interaction::drive(&o.items, &mut state, || Ok(Key::Enter), |_| Ok(())).unwrap());
         assert_eq!(Select::extract(o.items, &state).0, 9);
+    }
+
+    #[test]
+    fn duplicate_labels_with_inline_descriptions_return_the_original_default_value() {
+        let o = Select::new()
+            .item_with_description(Token(7), "Same", "First detail")
+            .item_with_description(Token(9), "Same", "Second detail")
+            .default(1)
+            .layout(PromptLayout {
+                description_position: crate::DescriptionPosition::Inline,
+                ..Default::default()
+            })
+            .options;
+        let mut state = State::new(&o.items, o.search, false, 0, 2, o.default);
+        let context = RenderContext {
+            prompt: &o.prompt,
+            layout: &o.layout,
+            theme: o.theme,
+            counter: o.counter,
+        };
+        assert!(
+            interaction::drive(
+                &o.items,
+                &mut state,
+                || Ok(Key::Enter),
+                |state| {
+                    let rows = crate::render::frame_configured(&o.items, state, &context, 24, 120)?;
+                    assert!(rows.iter().any(|row| {
+                        console::strip_ansi_codes(row).contains("> Same - Second detail")
+                    }));
+                    Ok(())
+                }
+            )
+            .unwrap()
+        );
+        let summary = crate::render::summary(&o.items, &state, "Picked", o.theme).unwrap();
+        assert_eq!(console::strip_ansi_codes(&summary), "Picked · Same");
+        assert_eq!(Select::extract(o.items, &state).0, 9);
+    }
+
+    #[test]
+    fn described_multi_results_keep_hidden_checks_and_return_non_clone_values_in_original_order() {
+        let mut o = MultiSelect::new()
+            .item_with_description(Token(7), "Same", "First detail")
+            .item_with_description(Token(9), "Beta", "Second detail")
+            .item_with_description(Token(11), "Same", "Third detail")
+            .defaults(&[2, 0])
+            .search(SearchMode::Typeahead)
+            .layout(PromptLayout {
+                description_position: crate::DescriptionPosition::Inline,
+                ..Default::default()
+            })
+            .options;
+        for &index in &o.defaults {
+            o.items[index].selected = true;
+        }
+        let mut state = State::new(&o.items, o.search, true, 0, 3, 0);
+        let mut keys = [
+            Key::Char('b'),
+            Key::Char('e'),
+            Key::Char('t'),
+            Key::Char('a'),
+            Key::Char(' '),
+            Key::Escape,
+            Key::Enter,
+        ]
+        .into_iter();
+        assert!(
+            interaction::drive(
+                &o.items,
+                &mut state,
+                || Ok(keys.next().unwrap()),
+                |state| {
+                    if state.query == "beta" {
+                        assert_eq!(state.visible, [1]);
+                        assert!(state.selected[0] && state.selected[2]);
+                        let context = RenderContext {
+                            prompt: &o.prompt,
+                            layout: &o.layout,
+                            theme: o.theme,
+                            counter: o.counter,
+                        };
+                        let rows =
+                            crate::render::frame_configured(&o.items, state, &context, 24, 120)?;
+                        assert!(rows.iter().any(|row| {
+                            console::strip_ansi_codes(row).contains("Beta - Second detail")
+                        }));
+                    }
+                    Ok(())
+                }
+            )
+            .unwrap()
+        );
+        let summary = crate::render::summary(&o.items, &state, "Picked", o.theme).unwrap();
+        assert_eq!(
+            console::strip_ansi_codes(&summary),
+            "Picked · Same, Beta, Same"
+        );
+        state.visible.reverse();
+        assert_eq!(
+            MultiSelect::extract(o.items, &state)
+                .into_iter()
+                .map(|value| value.0)
+                .collect::<Vec<_>>(),
+            [7, 9, 11]
+        );
     }
 
     #[cfg(feature = "fuzzy")]

@@ -1,7 +1,7 @@
 use crate::layout::text::{lines, truncate, wrapped_lines};
 use crate::{
     ContextPosition, HeadingOverflow, PromptLayout, Result,
-    layout::{PromptMetadata, isolated, plain_boundaries},
+    layout::{PromptMetadata, description, isolated, plain_boundaries},
     search::Matches,
     state::{Item, State},
 };
@@ -452,12 +452,20 @@ pub(crate) fn frame_configured<T>(
         if row.is_empty() {
             row.push(" ".into());
         }
-        if let Some(description) = &items[i].description {
-            row.push(format!("     {}", clean(description)));
-        }
-        Ok(row)
+        Ok(description::compose(
+            row,
+            items[i].description.as_deref(),
+            context.layout,
+            width,
+        ))
     };
-    let buttons = if state.inline {
+    // A description beside its label still belongs to a vertical option, not a horizontal button.
+    let described = state.inline
+        && state
+            .visible
+            .iter()
+            .any(|&i| description::normalized(items[i].description.as_deref()).is_some());
+    let buttons = if state.inline && !described {
         inline_choices(state, width, &mut option)?
     } else {
         None
