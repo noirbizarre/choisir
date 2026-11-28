@@ -21,7 +21,7 @@ use std::fmt;
 
 pub(crate) static DEFAULT_THEME: MinimalTheme = MinimalTheme::new();
 
-/// White-bold questions with blue separators, yellow focus markers, and green values.
+/// Bold questions with blue separators, yellow focus markers, and green values.
 ///
 /// Focus and selection are independent: focusing a row does not recolor its label.
 /// Checked rows use `✔`; unchecked rows use neutral `⬚`. Single selections use
@@ -35,7 +35,7 @@ pub(crate) static DEFAULT_THEME: MinimalTheme = MinimalTheme::new();
 /// Styles target stderr and respect console's color settings.
 #[derive(Clone, Debug)]
 pub struct MinimalTheme {
-    /// Question style (default: white and bold).
+    /// Question style (default: bold with the terminal's default foreground).
     pub prompt_style: Style,
     /// Interactive `›` and answered `·` separator style (default: blue).
     pub prompt_suffix_style: Style,
@@ -64,7 +64,7 @@ impl MinimalTheme {
     /// Construct the default preset without allocating.
     pub const fn new() -> Self {
         Self {
-            prompt_style: Style::new().for_stderr().white().bold(),
+            prompt_style: Style::new().for_stderr().bold(),
             prompt_suffix_style: Style::new().for_stderr().blue(),
             focus_style: Style::new().for_stderr().yellow(),
             checked_style: Style::new().for_stderr().green(),
@@ -421,9 +421,9 @@ mod tests {
     }
 
     #[test]
-    fn input_and_confirm_prompts_share_white_bold_questions_and_blue_separators() {
+    fn input_and_confirm_prompts_share_bold_questions_and_blue_separators() {
         let theme = forced();
-        let question = "\x1b[37m\x1b[1mQuestion\x1b[0m";
+        let question = "\x1b[1mQuestion\x1b[0m";
         let mut output = String::new();
         for (default, hint) in [(None, ""), (Some("value"), "[value] ")] {
             output.clear();

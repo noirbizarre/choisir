@@ -185,7 +185,8 @@ These general-purpose inline choices use the select-item theme hook; Confirm use
 
 ### Dialoguer themes and terminals
 
-The default `choisir::theme::MinimalTheme` uses a white-bold question with a blue `›` suffix and no `?` prefix,
+The default `choisir::theme::MinimalTheme` uses a bold question in the terminal's default foreground,
+a blue `›` suffix and no `?` prefix,
 a yellow `>` focus marker, neutral unchecked boxes and labels, and green checked boxes and values.
 Focus does not recolor a label.
 Yellow search matches retain their highlighting within checked values.

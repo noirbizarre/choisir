@@ -2,7 +2,7 @@
 //!
 //! Values need neither `Clone` nor `Display`: labels and descriptions are independent.
 //! Dialoguer supplies text/password prompts; choisir supplies selections and [`Confirm`] buttons.
-//! The default [`theme::MinimalTheme`] uses white-bold questions with a blue `›`,
+//! The default [`theme::MinimalTheme`] uses bold questions with a blue `›`,
 //! answered questions with a blue `·`, yellow focus markers, and green values.
 //! Its styles can be customized, or any Dialoguer theme supplied.
 //!
