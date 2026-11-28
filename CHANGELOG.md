@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0](https://github.com/noirbizarre/choisir/compare/0.1.0..0.2.0) - 2026-11-28
+
+### 💫 Features
+
+- Add typed Input with ghost defaults and shared layout - ([6698d30](https://github.com/noirbizarre/choisir/commit/6698d306972b2cefcd57665cb07dafb0810abb93))
+- Add inline option descriptions to prompt layouts - ([5335b8a](https://github.com/noirbizarre/choisir/commit/5335b8a3cb542517ae5fa1647d227cbc292e3cbc))
+- Add configurable prompt help and layout - ([446acf6](https://github.com/noirbizarre/choisir/commit/446acf662375fcaf2b8b4854078d973a0c5223eb))
+
+### 📚 Documentation
+
+- Polish widget recordings and demonstrate fuzzy search - ([d96ca9f](https://github.com/noirbizarre/choisir/commit/d96ca9f395317c44f42b57bf0ceb566d76121a08))
+
+### 🎨 Style
+
+- Use bold-only questions in the default theme - ([9781fbc](https://github.com/noirbizarre/choisir/commit/9781fbc6ca78506c858923bed020afcd70783c43))
+
 ## 0.1.0 - 2026-11-28
 
 ### 💫 Features
