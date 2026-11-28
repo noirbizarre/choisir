@@ -5,6 +5,7 @@ use console::Key;
 pub(crate) enum Action {
     Move(isize),
     Confirm,
+    Choose(usize),
     Cancel,
     Escape,
     Backspace,
@@ -12,6 +13,31 @@ pub(crate) enum Action {
     Toggle,
     Invert,
     Ignore,
+}
+
+pub(crate) fn decode_for_state(key: Key, state: &crate::state::State) -> Action {
+    if let Some(confirmation) = &state.confirmation {
+        match key {
+            Key::Escape | Key::Char('q' | 'Q') => {
+                return if confirmation.allow_cancel {
+                    Action::Cancel
+                } else {
+                    Action::Ignore
+                };
+            }
+            _ => {}
+        }
+    }
+    match key {
+        Key::ArrowLeft if state.inline => Action::Move(-1),
+        Key::ArrowRight if state.inline => Action::Move(1),
+        Key::Char(c) if !state.multiple && state.search == SearchMode::Disabled => state
+            .shortcuts
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(&c))
+            .map_or(Action::Ignore, |(_, index)| Action::Choose(*index)),
+        _ => decode(key, state.multiple, state.search),
+    }
 }
 
 pub(crate) fn decode(key: Key, multiple: bool, search: SearchMode) -> Action {

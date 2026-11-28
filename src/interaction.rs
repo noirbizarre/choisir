@@ -23,7 +23,7 @@ pub(crate) fn drive<T>(
     loop {
         draw(state)?;
         let key = read()?;
-        let action = keyboard::decode(key, state.multiple, state.search);
+        let action = keyboard::decode_for_state(key, state);
         match state.apply(action, items) {
             Outcome::Accept => return Ok(true),
             Outcome::Cancel => return Ok(false),
@@ -78,7 +78,12 @@ pub(crate) fn run<T>(
     let cleanup = term.flush().and_then(|()| term.clear_last_lines(previous));
     let accepted = result?;
     cleanup?;
-    if accepted {
+    if accepted
+        && state
+            .confirmation
+            .as_ref()
+            .is_none_or(|confirmation| confirmation.report)
+    {
         term.write_line(&render::summary(items, state, prompt, theme)?)?;
     }
     term.flush()?;

@@ -307,7 +307,7 @@ mise run demos                # Build examples, validate tapes and regenerate al
 mise run demo constraints     # Build examples, validate tapes and regenerate one GIF
 ```
 
-Demo names are `select`, `multi-select`, `constraints`, `minimal-theme` and `dialoguer-prompts`.
+Demo names are `select`, `multi-select`, `constraints`, `minimal-theme`, `dialoguer-prompts` and `inline-confirm`.
 Both recording tasks build all examples
 with fuzzy search enabled before recording. Use `mise run examples:build` to build examples on their own, and
 `mise run example <name>` to run any example interactively; `mise run example --help` lists the available names.

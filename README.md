@@ -18,11 +18,11 @@
 
 ---
 
-**choisir** adds typed, searchable single and multiple selections to the [dialoguer](https://github.com/console-rs/dialoguer) ecosystem.
+**choisir** adds typed, searchable selections and button confirmations to the [dialoguer](https://github.com/console-rs/dialoguer) ecosystem.
 Give each owned value an independent label and optional description.
 No `Clone` or `Display` implementation required.
 
-Use **choisir** for advanced selection, **dialoguer** for Confirm, Input, Password and themes,
+Use **choisir** for Select, MultiSelect and keyboard-navigable Confirm buttons, **dialoguer** for Input, Password and themes,
 and **console** for terminal capabilities.
 
 ![Typeahead single selection](docs/assets/select.gif)
@@ -78,7 +78,7 @@ Preselected indices may repeat. Preselection below the minimum is allowed; above
 
 | Mode | Behavior |
 | --- | --- |
-| `SearchMode::Disabled` | Default; printable text is ignored. |
+| `SearchMode::Disabled` | Default; printable text is ignored unless bound to a choice shortcut. |
 | `SearchMode::Typeahead` | Case-insensitive contiguous substring matching, input order. |
 | `SearchMode::Fuzzy` | Requires `fuzzy`; Frizbee ranks matches by score, ties use input order. |
 
@@ -92,8 +92,9 @@ checked state. The highlighted original item stays highlighted if still present 
 | Key | Select | MultiSelect |
 | --- | --- | --- |
 | Up / Down | Navigate, wrapping | Navigate, wrapping |
+| Left / Right | Navigate inline choices, wrapping | Ignored |
 | Enter | Confirm highlighted item | Confirm if constraints are satisfied |
-| Printable characters | Search when enabled | Search when enabled, except Space |
+| Printable characters | Search when enabled; activate configured shortcuts otherwise | Search when enabled, except Space |
 | Backspace | Remove last query character | Remove last query character |
 | Escape | Clear query; cancel if empty | Clear query; cancel if empty |
 | Ctrl+C | Cancel | Cancel |
@@ -131,13 +132,65 @@ An empty option list, invalid original indices, impossible bounds or excessive p
 errors, checked before opening a terminal. Terminal and custom-theme failures are typed errors implementing
 `miette::Diagnostic` with recovery hints.
 
+### Confirmation buttons
+
+`Confirm` returns a boolean and presents padded, filled Yes/No buttons, with a green Y and red N.
+Left/Right or Up/Down moves focus; Enter confirms. Y/N accepts immediately, ignoring case:
+
+```rust
+use choisir::Confirm;
+
+fn main() -> choisir::Result<()> {
+    let answer: bool = Confirm::new()
+        .with_prompt("Are you sure?")
+        .default(false)
+        .interact()?;
+    println!("Confirmed: {answer}");
+    Ok(())
+}
+```
+
+The constructors and builders mirror Dialoguer 0.12's `Confirm`: `new`, `with_theme`, `with_prompt`, `default`,
+`report`, `show_default`, and `wait_for_newline`, plus `Clone` and the four `interact*` methods.
+For most callers, replacing `use dialoguer::Confirm` with `use choisir::Confirm` is sufficient.
+Return types use `choisir::Result` rather than `dialoguer::Result`; explicit error annotations must reflect that.
+
+Like Dialoguer, a new confirmation has no default: Enter waits for an explicit choice. `.default(false)` makes
+Enter choose No. `.show_default(false)` hides the initial highlight while retaining the configured default.
+`.report(false)` clears the prompt without reporting the accepted answer. `.wait_for_newline(true)` makes Y/N
+change the focused answer and requires Enter to submit it; arrow navigation always requires Enter.
+
+`interact()` returns `bool` and ignores Escape/Q. `interact_opt()` returns `Option<bool>` and allows immediate
+cancellation with Escape/Q, including when waiting for Enter. Ctrl+C returns `Error::Cancelled` for strict
+interaction and `None` for optional interaction rather than terminating the application.
+
+Button presentation uses Dialoguer's `format_confirm_prompt` and `format_confirm_prompt_selection` theme hooks.
+MinimalTheme exposes `confirm_selected_style`, `confirm_unselected_style`, `confirm_yes_style`, and
+`confirm_no_style`. With styles disabled, a textual focus indicator remains visible.
+
+```bash
+mise run example inline_confirm
+mise run example confirm_options
+```
+
+![Filled confirmation buttons with arrow navigation and Y/N shortcuts](docs/assets/inline-confirm.gif)
+
+### Other inline choices
+
+For arbitrary typed choices, `Select::inline()` places a small set of choices beside the question.
+`Select::shortcuts(&[('c', 0), ('e', 1)])` binds case-insensitive ASCII keys to original input indices for
+immediate confirmation. Shortcuts require disabled search and unique printable ASCII keys (excluding Space).
+Descriptions, multiline item themes or insufficient width fall back to the vertical layout.
+These general-purpose inline choices use the select-item theme hook; Confirm uses its own confirmation hooks.
+
 ### Dialoguer themes and terminals
 
 The default `choisir::theme::MinimalTheme` uses a white-bold question with a blue `›` suffix and no `?` prefix,
 a yellow `>` focus marker, neutral unchecked boxes and labels, and green checked boxes and values.
 Focus does not recolor a label.
 Yellow search matches retain their highlighting within checked values.
-Once answered, the blue `›` becomes a blue `·` and answer values are green, with no colon separator.
+Once answered, the blue `›` becomes a blue `·`, with no colon separator. Selection and input values are green;
+confirmation answers are green for Yes and red for No.
 
 ![MinimalTheme with independent focus and selection styles](docs/assets/minimal-theme.gif)
 
@@ -155,14 +208,15 @@ let selection = MultiSelect::new().with_theme(&theme).item(1, "API");
 
 Pass any `&dyn dialoguer::theme::Theme` with `.with_theme(&theme)`, including Dialoguer's `SimpleTheme` or
 `ColorfulTheme`. MinimalTheme applies the same question and answer styling to Dialoguer's Confirm and Input,
-including their default-value hints. Dialoguer's password hooks delegate to the input formatters.
+with filled confirmation buttons. Dialoguer's password hooks delegate to the input formatters.
+Theme formatting alone does not add arrow navigation to `dialoguer::Confirm`; use `choisir::Confirm` for that.
 choisir uses Dialoguer 0.12 and console 0.16. The standard select/multiselect theme hooks format prompts,
 options, errors and final answers; descriptions, match highlighting and help use choisir's compact default layout.
 See `dialoguer_confirm` for custom Confirm labels beside a choisir widget.
 
-![Dialoguer Input and Confirm using MinimalTheme](docs/assets/dialoguer-prompts.gif)
+![Dialoguer Input alongside choisir Confirm using MinimalTheme](docs/assets/dialoguer-prompts.gif)
 
-Run `mise run example dialoguer_prompts` to see standard Dialoguer prompts with this presentation.
+Run `mise run example dialoguer_prompts` to see Dialoguer Input alongside choisir Confirm.
 
 #### Custom label formatting
 
@@ -223,6 +277,8 @@ cargo run --example multi_select_fuzzy --features fuzzy
 cargo run --example multi_select_invert
 cargo run --example dialoguer_confirm
 cargo run --example dialoguer_prompts
+cargo run --example inline_confirm
+cargo run --example confirm_options
 cargo run --example minimal_theme
 cargo run --example custom_theme
 ```

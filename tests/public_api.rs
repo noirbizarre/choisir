@@ -1,9 +1,27 @@
-use choisir::{CounterPosition, Error, MultiSelect, SearchMode, Select};
+use choisir::{Confirm, CounterPosition, Error, MultiSelect, SearchMode, Select};
 use dialoguer::theme::Theme;
 
 struct CustomTheme;
 impl Theme for CustomTheme {}
 struct OwnedValue;
+
+#[test]
+fn confirm_supports_dialoguer_style_builders_and_boolean_interaction_signatures() {
+    let theme = choisir::theme::MinimalTheme::default();
+    let confirm = Confirm::with_theme(&theme)
+        .with_prompt("Continue?")
+        .default(false)
+        .report(false)
+        .show_default(false)
+        .wait_for_newline(true);
+    let _ = confirm.clone();
+    let _: fn(Confirm<'static>) -> choisir::Result<bool> = Confirm::interact;
+    let _: fn(Confirm<'static>) -> choisir::Result<Option<bool>> = Confirm::interact_opt;
+    let _: fn(Confirm<'static>, &console::Term) -> choisir::Result<bool> = Confirm::interact_on;
+    let _: fn(Confirm<'static>, &console::Term) -> choisir::Result<Option<bool>> =
+        Confirm::interact_on_opt;
+    let _ = <Confirm<'static> as Default>::default();
+}
 
 #[test]
 fn minimal_theme_is_configurable_and_implements_dialoguers_existing_trait() {
@@ -55,6 +73,26 @@ fn invalid_defaults_fail_before_terminal_attendance_checks() {
     ));
     assert!(matches!(
         MultiSelect::new().item(1, "One").defaults(&[3]).interact(),
+        Err(Error::Configuration(_))
+    ));
+}
+
+#[test]
+fn invalid_shortcuts_fail_before_terminal_interaction() {
+    assert!(matches!(
+        Select::new()
+            .item(OwnedValue, "One")
+            .inline()
+            .shortcuts(&[('y', 1)])
+            .interact(),
+        Err(Error::Configuration(_))
+    ));
+    assert!(matches!(
+        Select::new()
+            .item(OwnedValue, "One")
+            .shortcuts(&[('y', 0)])
+            .search(SearchMode::Typeahead)
+            .interact(),
         Err(Error::Configuration(_))
     ));
 }

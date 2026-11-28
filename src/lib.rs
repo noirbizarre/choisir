@@ -1,7 +1,7 @@
-//! Typed terminal selections that complement Dialoguer.
+//! Typed terminal selections and button confirmations that complement Dialoguer.
 //!
 //! Values need neither `Clone` nor `Display`: labels and descriptions are independent.
-//! Standard prompts belong to Dialoguer; progress belongs to the consuming application.
+//! Dialoguer supplies text/password prompts; choisir supplies selections and [`Confirm`] buttons.
 //! The default [`theme::MinimalTheme`] uses white-bold questions with a blue `›`,
 //! answered questions with a blue `·`, yellow focus markers, and green values.
 //! Its styles can be customized, or any Dialoguer theme supplied.
@@ -15,17 +15,23 @@
 //! ```
 //!
 //! Search is disabled by default. Enable Cargo feature `fuzzy` for Frizbee matching.
-//! Up/Down wrap; Enter confirms. Escape clears a query, then cancels; Ctrl+C cancels.
+//! For selections, Up/Down wrap; Enter confirms. Escape clears a query, then cancels; Ctrl+C cancels.
 //! MultiSelect reserves Space for toggling and Ctrl+A for global inversion (Home is
 //! an alias because console cannot distinguish them on Unix). Tab/Ctrl+I is ignored.
 //! Search matches labels only. MultiSelect cannot insert spaces into its query.
 //! Matches are highlighted in yellow; the query has no separate input row.
 //! MultiSelect hides its counter by default; use [`MultiSelect::counter`] to place
 //! it beside the prompt or before footer keybindings. Constraint errors remain visible.
-//! `interact_opt` reports cancellation as `None`; `interact` returns [`Error::Cancelled`].
+//! Selection `interact_opt` reports cancellation as `None`; `interact` returns [`Error::Cancelled`].
+//! [`Confirm`] mirrors Dialoguer's boolean API and additionally supports arrows.
+//! Its strict interaction ignores Escape/Q; optional interaction allows cancellation.
+//! [`Select::inline`] renders small choice sets beside the question with Left/Right
+//! navigation. [`Select::shortcuts`] binds ASCII keys to immediately confirm original
+//! item indices when search is disabled (for example, Y/N for a `Select<bool>`).
 
 #![warn(missing_docs)]
 
+mod confirm;
 pub mod error;
 mod interaction;
 mod keyboard;
@@ -35,6 +41,7 @@ mod state;
 pub mod theme;
 mod widgets;
 
+pub use confirm::Confirm;
 pub use error::{Error, Result};
 pub use render::CounterPosition;
 pub use state::SearchMode;

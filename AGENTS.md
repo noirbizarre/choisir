@@ -4,8 +4,9 @@ Notes for anyone — human or otherwise — changing this repository.
 
 ## What this project is
 
-Typed single and multiple terminal selections that complement Dialoguer. Dialoguer owns standard prompts and
-themes; console owns terminal primitives. Keep selection state independent of filtering and rendering, and
+Typed selections and filled-button Confirm prompts that complement Dialoguer. Dialoguer owns Input, Password and
+the Theme trait; console owns terminal primitives. Confirm deliberately extends Dialoguer's API with arrows.
+Keep selection state independent of filtering and rendering, and
 keep Frizbee behind the optional `fuzzy` feature. This is not a general-purpose terminal UI framework.
 
 ## Non-negotiable invariants
@@ -17,6 +18,7 @@ checks is a comment, and it will be violated.
 2. **Multiple results follow original input order** — enforced by the extraction tests in `src/widgets.rs`.
 3. **Filtering preserves identity and global inversion includes hidden options** — enforced by `src/tests.rs`.
 4. **Key decoding is centralized and ignores Tab/Ctrl+I** — enforced by the keyboard tests in `src/tests.rs`.
+5. **Confirm returns bool and respects Dialoguer-style builders** — enforced by `src/confirm.rs` and public API tests.
 
 ## Layout
 
@@ -24,6 +26,7 @@ checks is a comment, and it will be violated.
 src/
 ├── lib.rs          public exports and crate documentation
 ├── widgets.rs      consuming typed builders and value extraction
+├── confirm.rs      Dialoguer-compatible boolean confirmation builder
 ├── state.rs        option identity, filtering, navigation and constraints
 ├── keyboard.rs     key-to-action mapping
 ├── search.rs       substring and Frizbee match positions for highlighting

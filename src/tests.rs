@@ -397,6 +397,157 @@ fn option_rows_have_one_extra_leading_space() {
 }
 
 #[test]
+fn inline_navigation_and_choice_shortcuts_are_decoded_centrally() {
+    let mut s = state(false);
+    s.search = SearchMode::Disabled;
+    s.shortcuts = vec![('y', 0), ('n', 1)];
+    assert_eq!(
+        crate::keyboard::decode_for_state(Key::ArrowLeft, &s),
+        Action::Ignore
+    );
+    s.inline = true;
+    assert_eq!(
+        crate::keyboard::decode_for_state(Key::ArrowLeft, &s),
+        Action::Move(-1)
+    );
+    assert_eq!(
+        crate::keyboard::decode_for_state(Key::ArrowRight, &s),
+        Action::Move(1)
+    );
+    for key in ['y', 'Y'] {
+        assert_eq!(
+            crate::keyboard::decode_for_state(Key::Char(key), &s),
+            Action::Choose(0)
+        );
+    }
+    for key in ['n', 'N'] {
+        assert_eq!(
+            crate::keyboard::decode_for_state(Key::Char(key), &s),
+            Action::Choose(1)
+        );
+    }
+    for key in [Key::Tab, Key::Char('\t'), Key::Char('\u{1}')] {
+        assert_eq!(crate::keyboard::decode_for_state(key, &s), Action::Ignore);
+    }
+    s.search = SearchMode::Typeahead;
+    assert_eq!(
+        crate::keyboard::decode_for_state(Key::Char('y'), &s),
+        Action::Text('y')
+    );
+}
+
+#[test]
+fn shortcut_configuration_rejects_ambiguous_keys_and_search_conflicts() {
+    use crate::state::validate_shortcuts;
+    assert!(validate_shortcuts(2, SearchMode::Disabled, &[('y', 0), ('n', 1)]).is_ok());
+    for shortcuts in [
+        vec![('y', 2)],
+        vec![('y', 0), ('Y', 1)],
+        vec![(' ', 0)],
+        vec![('\t', 0)],
+        vec![('é', 0)],
+    ] {
+        assert!(matches!(
+            validate_shortcuts(2, SearchMode::Disabled, &shortcuts),
+            Err(Error::Configuration(_))
+        ));
+    }
+    assert!(validate_shortcuts(2, SearchMode::Typeahead, &[('y', 0)]).is_err());
+    assert!(validate_shortcuts(2, SearchMode::Typeahead, &[]).is_ok());
+}
+
+struct ButtonLabels;
+impl Theme for ButtonLabels {
+    fn format_select_prompt_item(
+        &self,
+        f: &mut dyn std::fmt::Write,
+        text: &str,
+        _: bool,
+    ) -> std::fmt::Result {
+        f.write_str(text)
+    }
+}
+
+#[test]
+fn inline_buttons_share_the_question_row_and_advertise_shortcuts() {
+    let mut s = state(false);
+    s.inline = true;
+    s.search = SearchMode::Disabled;
+    s.shortcuts = vec![('a', 0), ('b', 1)];
+    let frame = render::frame(
+        &items(),
+        &s,
+        "Pick",
+        &ButtonLabels,
+        24,
+        100,
+        crate::CounterPosition::None,
+    )
+    .unwrap();
+    assert_eq!(frame[0], "Pick: [Alpha] [Beta] [Alpine] [Delta]");
+    assert_eq!(frame.len(), 2);
+    assert!(frame[1].contains("←→ move") && frame[1].contains("A/B choose"));
+}
+
+#[test]
+fn inline_buttons_fall_back_to_the_list_for_descriptions_or_insufficient_width() {
+    let mut s = state(false);
+    s.inline = true;
+    let frame = render::frame(
+        &items(),
+        &s,
+        "Pick",
+        &ButtonLabels,
+        24,
+        20,
+        crate::CounterPosition::None,
+    )
+    .unwrap();
+    assert_eq!(frame[0], "Pick:");
+    assert_eq!(frame[1], " Alpha");
+    let mut options = items();
+    options[0].description = Some("Context".into());
+    let frame = render::frame(
+        &options,
+        &s,
+        "Pick",
+        &ButtonLabels,
+        24,
+        100,
+        crate::CounterPosition::None,
+    )
+    .unwrap();
+    assert!(frame.iter().any(|line| line.contains("Context")));
+    assert_eq!(frame[1], " Alpha");
+}
+
+#[test]
+fn inline_frames_keep_buttons_visible_within_small_terminal_dimensions() {
+    let mut s = state(false);
+    s.inline = true;
+    for rows in 1..8 {
+        for cols in 1..65 {
+            let frame = render::frame(
+                &items(),
+                &s,
+                "Pick",
+                &ButtonLabels,
+                rows,
+                cols,
+                crate::CounterPosition::None,
+            )
+            .unwrap();
+            assert!(frame.len() <= rows.saturating_sub(1).max(1));
+            assert!(
+                frame
+                    .iter()
+                    .all(|line| console::measure_text_width(line) < cols)
+            );
+        }
+    }
+}
+
+#[test]
 fn a_footer_counter_keeps_the_last_binding_readable_at_ninety_columns() {
     let frame = render::frame(
         &items(),

@@ -1,0 +1,369 @@
+use crate::{
+    CounterPosition, Error, Result, SearchMode, interaction,
+    state::{Confirmation, Item, State},
+    theme::DEFAULT_THEME,
+};
+use console::Term;
+use dialoguer::theme::Theme;
+
+/// A boolean confirmation with filled Yes/No buttons and arrow-key navigation.
+///
+/// Builders mirror Dialoguer 0.12's `Confirm`. Interaction returns choisir's
+/// [`Result`], so changing the import is sufficient for most inferred-result callers.
+/// Y/N confirms immediately unless [`Self::wait_for_newline`] is enabled;
+/// Left/Right or Up/Down chooses a button and Enter confirms it.
+///
+/// ```no_run
+/// use choisir::Confirm;
+/// let confirmed: bool = Confirm::new().with_prompt("Are you sure?")
+///     .default(false).interact()?;
+/// # Ok::<(), choisir::Error>(())
+/// ```
+#[derive(Clone)]
+pub struct Confirm<'a> {
+    prompt: String,
+    theme: &'a dyn Theme,
+    default: Option<bool>,
+    report: bool,
+    show_default: bool,
+    wait_for_newline: bool,
+}
+
+impl Default for Confirm<'static> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Confirm<'static> {
+    /// Construct a confirmation with MinimalTheme and no implicit default answer.
+    pub fn new() -> Self {
+        Self::with_theme(&DEFAULT_THEME)
+    }
+}
+
+impl<'a> Confirm<'a> {
+    /// Construct a confirmation using Dialoguer's existing confirmation theme hooks.
+    pub fn with_theme(theme: &'a dyn Theme) -> Self {
+        Self {
+            prompt: String::new(),
+            theme,
+            default: None,
+            report: true,
+            show_default: true,
+            wait_for_newline: false,
+        }
+    }
+    /// Set the question displayed beside the buttons.
+    pub fn with_prompt(mut self, prompt: impl Into<String>) -> Self {
+        self.prompt = prompt.into();
+        self
+    }
+    /// Set the answer accepted by Enter before navigating or pressing Y/N.
+    /// Without a default, Enter waits until a choice has been made.
+    pub fn default(mut self, value: bool) -> Self {
+        self.default = Some(value);
+        self
+    }
+    /// Display the accepted answer after interaction (default: true).
+    pub fn report(mut self, report: bool) -> Self {
+        self.report = report;
+        self
+    }
+    /// Highlight the initial default button (default: true).
+    /// Hiding the highlight does not disable accepting the default with Enter.
+    pub fn show_default(mut self, show: bool) -> Self {
+        self.show_default = show;
+        self
+    }
+    /// Require Enter after Y/N (default: false). Arrow navigation always requires Enter.
+    pub fn wait_for_newline(mut self, wait: bool) -> Self {
+        self.wait_for_newline = wait;
+        self
+    }
+
+    /// Return a boolean answer using stderr. Escape and Q are ignored.
+    ///
+    /// # Errors
+    /// Returns terminal/theme errors or [`Error::Cancelled`] on Ctrl+C.
+    pub fn interact(self) -> Result<bool> {
+        self.interact_on(&Term::buffered_stderr())
+    }
+    /// Return an answer or None on Escape, Q or Ctrl+C, using stderr.
+    /// Cancellation is immediate, including with `wait_for_newline(true)`.
+    ///
+    /// # Errors
+    /// Returns terminal or theme errors.
+    pub fn interact_opt(self) -> Result<Option<bool>> {
+        self.interact_on_opt(&Term::buffered_stderr())
+    }
+    /// Return a boolean answer using a chosen terminal. Escape and Q are ignored.
+    ///
+    /// # Errors
+    /// Returns terminal/theme errors or [`Error::Cancelled`] on Ctrl+C.
+    pub fn interact_on(self, term: &Term) -> Result<bool> {
+        self.run(term, false)?.ok_or(Error::Cancelled)
+    }
+    /// Return an answer or None on Escape, Q or Ctrl+C using a chosen terminal.
+    ///
+    /// # Errors
+    /// Returns terminal or theme errors.
+    pub fn interact_on_opt(self, term: &Term) -> Result<Option<bool>> {
+        self.run(term, true)
+    }
+
+    fn state(&self, allow_cancel: bool, items: &[Item<bool>]) -> State {
+        let mut state = State::new(items, SearchMode::Disabled, false, 0, 2, 0);
+        state.active = self.default.map(|value| usize::from(!value));
+        state.inline = true;
+        state.shortcuts = vec![('y', 0), ('n', 1)];
+        state.confirmation = Some(Confirmation {
+            allow_cancel,
+            wait_for_newline: self.wait_for_newline,
+            show_default: self.show_default,
+            report: self.report,
+            interacted: false,
+        });
+        state
+    }
+
+    fn run(self, term: &Term, allow_cancel: bool) -> Result<Option<bool>> {
+        let items = choices();
+        let mut state = self.state(allow_cancel, &items);
+        if !interaction::run(
+            term,
+            &items,
+            &mut state,
+            &self.prompt,
+            self.theme,
+            CounterPosition::None,
+        )? {
+            return Ok(None);
+        }
+        Ok(state.active.map(|index| items[index].value))
+    }
+}
+
+fn choices() -> Vec<Item<bool>> {
+    [(true, "Yes"), (false, "No")]
+        .into_iter()
+        .map(|(value, label)| Item {
+            value,
+            label: label.into(),
+            description: None,
+            selected: false,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{keyboard::Action, render};
+    use console::Key;
+    use std::{cell::Cell, fmt};
+
+    fn scripted(confirm: Confirm<'_>, allow_cancel: bool, keys: Vec<Key>) -> Option<bool> {
+        let items = choices();
+        let mut state = confirm.state(allow_cancel, &items);
+        let mut keys = keys.into_iter();
+        let accepted = interaction::drive(
+            &items,
+            &mut state,
+            || {
+                Ok(keys
+                    .next()
+                    .expect("confirmation unexpectedly requested another key"))
+            },
+            |_| Ok(()),
+        )
+        .unwrap();
+        accepted.then(|| items[state.active.unwrap()].value)
+    }
+
+    #[test]
+    fn confirmations_return_booleans_for_defaults_arrows_and_case_insensitive_letters() {
+        assert_eq!(
+            scripted(Confirm::new().default(false), false, vec![Key::Enter]),
+            Some(false)
+        );
+        assert_eq!(
+            scripted(
+                Confirm::new().default(false),
+                false,
+                vec![Key::ArrowLeft, Key::Enter]
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            scripted(
+                Confirm::new().default(true),
+                false,
+                vec![Key::ArrowRight, Key::Enter]
+            ),
+            Some(false)
+        );
+        for (key, value) in [('y', true), ('Y', true), ('n', false), ('N', false)] {
+            assert_eq!(
+                scripted(Confirm::new(), false, vec![Key::Char(key)]),
+                Some(value)
+            );
+        }
+    }
+
+    #[test]
+    fn enter_without_a_default_waits_for_an_explicit_choice() {
+        assert_eq!(
+            scripted(
+                Confirm::new(),
+                false,
+                vec![Key::Enter, Key::ArrowRight, Key::Enter]
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            scripted(
+                Confirm::new(),
+                false,
+                vec![Key::Enter, Key::ArrowLeft, Key::Enter]
+            ),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn wait_for_newline_allows_changing_the_answer_before_enter() {
+        assert_eq!(
+            scripted(
+                Confirm::new().wait_for_newline(true),
+                false,
+                vec![Key::Char('Y'), Key::Char('N'), Key::Enter]
+            ),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn only_optional_confirmations_allow_escape_and_q_but_control_c_always_cancels() {
+        for key in [Key::Escape, Key::Char('q'), Key::Char('Q')] {
+            assert_eq!(scripted(Confirm::new(), true, vec![key.clone()]), None);
+            assert_eq!(
+                scripted(Confirm::new(), false, vec![key, Key::Char('n')]),
+                Some(false)
+            );
+        }
+        assert_eq!(scripted(Confirm::new(), false, vec![Key::CtrlC]), None);
+        assert_eq!(
+            scripted(
+                Confirm::new().wait_for_newline(true),
+                true,
+                vec![Key::Escape]
+            ),
+            None
+        );
+    }
+
+    struct ObservedTheme {
+        active: Cell<Option<bool>>,
+        answered: Cell<Option<bool>>,
+    }
+    impl Theme for ObservedTheme {
+        fn format_confirm_prompt(
+            &self,
+            f: &mut dyn fmt::Write,
+            prompt: &str,
+            default: Option<bool>,
+        ) -> fmt::Result {
+            self.active.set(default);
+            write!(f, "{prompt} custom buttons")
+        }
+        fn format_confirm_prompt_selection(
+            &self,
+            f: &mut dyn fmt::Write,
+            prompt: &str,
+            answer: Option<bool>,
+        ) -> fmt::Result {
+            self.answered.set(answer);
+            write!(f, "{prompt} custom answer")
+        }
+    }
+
+    #[test]
+    fn hidden_defaults_remain_acceptable_and_custom_confirm_hooks_receive_updated_focus() {
+        assert_eq!(
+            scripted(
+                Confirm::new().default(false).show_default(false),
+                false,
+                vec![Key::Enter]
+            ),
+            Some(false)
+        );
+        let theme = ObservedTheme {
+            active: Cell::new(Some(true)),
+            answered: Cell::new(None),
+        };
+        let confirm = Confirm::with_theme(&theme)
+            .default(false)
+            .show_default(false)
+            .report(false);
+        let items = choices();
+        let mut state = confirm.state(true, &items);
+        let frame = render::frame(
+            &items,
+            &state,
+            "Question",
+            &theme,
+            24,
+            90,
+            CounterPosition::None,
+        )
+        .unwrap();
+        assert_eq!(frame[0], "Question custom buttons");
+        assert_eq!(theme.active.get(), None);
+        assert!(!state.confirmation.as_ref().unwrap().report);
+        state.apply(Action::Move(1), &items);
+        render::frame(
+            &items,
+            &state,
+            "Question",
+            &theme,
+            24,
+            90,
+            CounterPosition::None,
+        )
+        .unwrap();
+        assert_eq!(theme.active.get(), Some(true));
+        assert_eq!(
+            render::summary(&items, &state, "Question", &theme).unwrap(),
+            "Question custom answer"
+        );
+        assert_eq!(theme.answered.get(), Some(true));
+    }
+
+    #[test]
+    fn filled_button_frames_fit_narrow_short_and_unicode_terminals() {
+        let confirm = Confirm::new().default(false);
+        let items = choices();
+        let state = confirm.state(true, &items);
+        for rows in 1..8 {
+            for cols in 1..60 {
+                let frame = render::frame(
+                    &items,
+                    &state,
+                    "Question 界",
+                    confirm.theme,
+                    rows,
+                    cols,
+                    CounterPosition::None,
+                )
+                .unwrap();
+                assert!(frame.len() <= rows.saturating_sub(1).max(1));
+                assert!(
+                    frame
+                        .iter()
+                        .all(|line| console::measure_text_width(line) < cols)
+                );
+            }
+        }
+    }
+}

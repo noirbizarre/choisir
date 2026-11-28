@@ -1,14 +1,14 @@
-use choisir::theme::MinimalTheme;
-use dialoguer::{Confirm, Input};
+use choisir::{Confirm, theme::MinimalTheme};
+use dialoguer::Input;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Dialoguer still owns the prompts; the same theme supplies their presentation.
+    // Share the presentation between Dialoguer's Input and choisir's arrow-enabled Confirm.
     let theme = MinimalTheme::default();
     let service: String = Input::with_theme(&theme)
         .with_prompt("Service name")
         .default("api".into())
         .interact_text()?;
-    let enabled = Confirm::with_theme(&theme)
+    let enabled: bool = Confirm::with_theme(&theme)
         .with_prompt("Enable service")
         .default(true)
         .interact()?;

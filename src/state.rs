@@ -32,8 +32,19 @@ pub(crate) struct State {
     pub min: usize,
     pub max: usize,
     pub feedback: Option<String>,
+    pub inline: bool,
+    pub shortcuts: Vec<(char, usize)>,
+    pub confirmation: Option<Confirmation>,
     #[cfg(feature = "fuzzy")]
     matcher: frizbee::Matcher,
+}
+
+pub(crate) struct Confirmation {
+    pub allow_cancel: bool,
+    pub wait_for_newline: bool,
+    pub show_default: bool,
+    pub report: bool,
+    pub interacted: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -62,6 +73,9 @@ impl State {
             min,
             max,
             feedback: None,
+            inline: false,
+            shortcuts: Vec::new(),
+            confirmation: None,
             #[cfg(feature = "fuzzy")]
             matcher: frizbee::Matcher::new("", &frizbee::Config::default()),
         }
@@ -136,9 +150,14 @@ impl State {
                 let pos = self
                     .active
                     .and_then(|a| self.visible.iter().position(|i| *i == a))
-                    .unwrap_or(0);
-                let next = (pos as isize + delta).rem_euclid(self.visible.len() as isize) as usize;
+                    .map(|pos| {
+                        (pos as isize + delta).rem_euclid(self.visible.len() as isize) as usize
+                    });
+                let next = pos.unwrap_or(if delta < 0 { self.visible.len() - 1 } else { 0 });
                 self.active = Some(self.visible[next]);
+                if let Some(confirmation) = &mut self.confirmation {
+                    confirmation.interacted = true;
+                }
             }
             Action::Toggle => {
                 if let Some(i) = self.active {
@@ -163,6 +182,16 @@ impl State {
                     return Outcome::Accept;
                 }
             }
+            Action::Choose(index) if !self.multiple && self.visible.contains(&index) => {
+                self.active = Some(index);
+                if let Some(confirmation) = &mut self.confirmation {
+                    confirmation.interacted = true;
+                    if confirmation.wait_for_newline {
+                        return Outcome::Continue;
+                    }
+                }
+                return Outcome::Accept;
+            }
             _ => {}
         }
         if self.multiple && self.count() > self.max {
@@ -170,6 +199,33 @@ impl State {
         }
         Outcome::Continue
     }
+}
+
+pub(crate) fn validate_shortcuts(
+    length: usize,
+    search: SearchMode,
+    shortcuts: &[(char, usize)],
+) -> Result<()> {
+    if !shortcuts.is_empty() && search != SearchMode::Disabled {
+        return Err(Error::Configuration(
+            "choice shortcuts require disabled search; disable search or remove the shortcuts"
+                .into(),
+        ));
+    }
+    for (position, &(key, index)) in shortcuts.iter().enumerate() {
+        if !key.is_ascii_graphic() || index >= length {
+            return Err(Error::Configuration("shortcuts need printable ASCII keys (excluding Space) and valid original item indices".into()));
+        }
+        if shortcuts[..position]
+            .iter()
+            .any(|(other, _)| other.eq_ignore_ascii_case(&key))
+        {
+            return Err(Error::Configuration(format!(
+                "shortcut '{key}' is duplicated; shortcut keys are case-insensitive"
+            )));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn validate<T>(

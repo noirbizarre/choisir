@@ -19,6 +19,8 @@ use console::Style;
 use dialoguer::theme::Theme;
 use std::fmt;
 
+pub(crate) static DEFAULT_THEME: MinimalTheme = MinimalTheme::new();
+
 /// White-bold questions with blue separators, yellow focus markers, and green values.
 ///
 /// Focus and selection are independent: focusing a row does not recolor its label.
@@ -28,6 +30,8 @@ use std::fmt;
 ///
 /// Questions end in `›` while waiting and `·` once answered, including Dialoguer's
 /// Confirm and Input prompts. No question-mark prefix or colon is added.
+/// Confirmations use padded, filled buttons: a dark-blue focused face, dark-gray
+/// unfocused face, green Y and red N. Accepted Yes/No answers retain those colors.
 /// Styles target stderr and respect console's color settings.
 #[derive(Clone, Debug)]
 pub struct MinimalTheme {
@@ -46,6 +50,14 @@ pub struct MinimalTheme {
     pub selected_label_style: Style,
     /// Unchecked and single-selection labels (default: terminal foreground).
     pub unselected_label_style: Style,
+    /// Focused confirmation button face (default: white-bold on dark blue).
+    pub confirm_selected_style: Style,
+    /// Unfocused confirmation button face (default: white on dark gray).
+    pub confirm_unselected_style: Style,
+    /// Yes shortcut and accepted affirmative answer (default: green).
+    pub confirm_yes_style: Style,
+    /// No shortcut and accepted negative answer (default: red).
+    pub confirm_no_style: Style,
 }
 
 impl MinimalTheme {
@@ -59,6 +71,10 @@ impl MinimalTheme {
             unchecked_style: Style::new().for_stderr(),
             selected_label_style: Style::new().for_stderr().green(),
             unselected_label_style: Style::new().for_stderr(),
+            confirm_selected_style: Style::new().for_stderr().white().bold().on_color256(24),
+            confirm_unselected_style: Style::new().for_stderr().white().on_color256(236),
+            confirm_yes_style: Style::new().for_stderr().green(),
+            confirm_no_style: Style::new().for_stderr().red(),
         }
     }
 
@@ -68,6 +84,31 @@ impl MinimalTheme {
         } else {
             " ".into()
         }
+    }
+
+    fn confirm_button(&self, yes: bool, active: bool) -> String {
+        let face = if active {
+            &self.confirm_selected_style
+        } else {
+            &self.confirm_unselected_style
+        };
+        let key = if yes {
+            self.confirm_yes_style.apply_to("Y")
+        } else {
+            self.confirm_no_style.apply_to("N")
+        };
+        // Keep focus visible even when console suppresses styles (for example, NO_COLOR).
+        let padding = if active && face.apply_to("").to_string().is_empty() {
+            " › "
+        } else {
+            "   "
+        };
+        let label = if yes {
+            format!("{padding}{key}es   ")
+        } else {
+            format!("{padding}{key}o    ")
+        };
+        styled_text(face, &label)
     }
 
     fn heading(
@@ -136,13 +177,13 @@ impl Theme for MinimalTheme {
         prompt: &str,
         default: Option<bool>,
     ) -> fmt::Result {
-        let hint = match default {
-            None => "[y/n]",
-            Some(true) => "[Y/n]",
-            Some(false) => "[y/N]",
-        };
-        self.heading(f, prompt, Some(hint), "›")?;
-        f.write_str(" ")
+        self.heading(f, prompt, None, "›")?;
+        write!(
+            f,
+            " {} {}",
+            self.confirm_button(true, default == Some(true)),
+            self.confirm_button(false, default == Some(false))
+        )
     }
 
     fn format_confirm_prompt_selection(
@@ -153,9 +194,19 @@ impl Theme for MinimalTheme {
     ) -> fmt::Result {
         match selection {
             Some(value) => {
-                self.format_select_prompt_selection(f, prompt, if value { "yes" } else { "no" })
+                self.heading(f, prompt, None, "·")?;
+                let style = if value {
+                    &self.confirm_yes_style
+                } else {
+                    &self.confirm_no_style
+                };
+                write!(
+                    f,
+                    " {}",
+                    styled_text(style, if value { "Yes" } else { "No" })
+                )
             }
-            None => self.format_multi_select_prompt_selection(f, prompt, &[]),
+            None => self.heading(f, prompt, None, "·"),
         }
     }
 
@@ -235,6 +286,10 @@ mod tests {
             unchecked_style: theme.unchecked_style.force_styling(true),
             selected_label_style: theme.selected_label_style.force_styling(true),
             unselected_label_style: theme.unselected_label_style.force_styling(true),
+            confirm_selected_style: theme.confirm_selected_style.force_styling(true),
+            confirm_unselected_style: theme.confirm_unselected_style.force_styling(true),
+            confirm_yes_style: theme.confirm_yes_style.force_styling(true),
+            confirm_no_style: theme.confirm_no_style.force_styling(true),
         }
     }
 
@@ -377,16 +432,15 @@ mod tests {
                 .unwrap();
             assert_eq!(output, format!("{question} {hint}\x1b[34m›\x1b[0m "));
         }
-        for (default, hint) in [
-            (None, "[y/n]"),
-            (Some(true), "[Y/n]"),
-            (Some(false), "[y/N]"),
-        ] {
+        for default in [None, Some(true), Some(false)] {
             output.clear();
             theme
                 .format_confirm_prompt(&mut output, "Question", default)
                 .unwrap();
-            assert_eq!(output, format!("{question} {hint} \x1b[34m›\x1b[0m "));
+            assert!(output.starts_with(&format!("{question} \x1b[34m›\x1b[0m ")));
+            assert!(output.contains("\x1b[32mY\x1b[0m") && output.contains("\x1b[31mN\x1b[0m"));
+            assert!(!console::strip_ansi_codes(&output).contains(['[', ']']));
+            assert_eq!(output.contains("\x1b[48;5;24m"), default.is_some());
         }
         output.clear();
         theme
@@ -396,14 +450,14 @@ mod tests {
             output,
             format!("{question} \x1b[34m·\x1b[0m \x1b[32mvalue\x1b[0m")
         );
-        for (value, answer) in [(true, "yes"), (false, "no")] {
+        for (value, answer, color) in [(true, "Yes", 32), (false, "No", 31)] {
             output.clear();
             theme
                 .format_confirm_prompt_selection(&mut output, "Question", Some(value))
                 .unwrap();
             assert_eq!(
                 output,
-                format!("{question} \x1b[34m·\x1b[0m \x1b[32m{answer}\x1b[0m")
+                format!("{question} \x1b[34m·\x1b[0m \x1b[{color}m{answer}\x1b[0m")
             );
         }
         output.clear();
@@ -418,6 +472,22 @@ mod tests {
         assert_eq!(
             output,
             format!("{question} \x1b[34m·\x1b[0m \x1b[32mvalue\x1b[0m")
+        );
+    }
+
+    #[test]
+    fn confirmation_buttons_have_equal_width_and_a_text_focus_fallback_without_styles() {
+        let mut theme = MinimalTheme::new();
+        theme.confirm_selected_style = Style::new();
+        theme.confirm_unselected_style = Style::new();
+        theme.confirm_yes_style = Style::new();
+        theme.confirm_no_style = Style::new();
+        assert_eq!(theme.confirm_button(true, true), " › Yes   ");
+        assert_eq!(theme.confirm_button(false, true), " › No    ");
+        assert_eq!(theme.confirm_button(true, false), "   Yes   ");
+        assert_eq!(
+            theme.confirm_button(true, true).chars().count(),
+            theme.confirm_button(false, true).chars().count()
         );
     }
 }

@@ -1,12 +1,10 @@
 use crate::{
     CounterPosition, Error, Result, SearchMode, interaction,
-    state::{Item, State, validate},
-    theme::MinimalTheme,
+    state::{Item, State, validate, validate_shortcuts},
+    theme::DEFAULT_THEME,
 };
 use console::Term;
 use dialoguer::theme::Theme;
-
-static DEFAULT_THEME: MinimalTheme = MinimalTheme::new();
 
 struct Options<'a, T> {
     items: Vec<Item<T>>,
@@ -18,6 +16,8 @@ struct Options<'a, T> {
     min: usize,
     max: usize,
     counter: CounterPosition,
+    inline: bool,
+    shortcuts: Vec<(char, usize)>,
 }
 
 impl<T> Default for Options<'_, T> {
@@ -32,6 +32,8 @@ impl<T> Default for Options<'_, T> {
             min: 0,
             max: usize::MAX,
             counter: CounterPosition::None,
+            inline: false,
+            shortcuts: Vec::new(),
         }
     }
 }
@@ -160,6 +162,7 @@ macro_rules! shared {
                 }
                 let o = self.options;
                 validate(&o.items, o.default, &o.defaults, o.min, o.max)?;
+                validate_shortcuts(o.items.len(), o.search, &o.shortcuts)?;
                 let mut state = State::new(
                     &o.items,
                     o.search,
@@ -168,6 +171,8 @@ macro_rules! shared {
                     o.max.min(o.items.len()),
                     o.default,
                 );
+                state.inline = o.inline;
+                state.shortcuts = o.shortcuts;
                 if !interaction::run(term, &o.items, &mut state, &o.prompt, o.theme, o.counter)? {
                     return Ok(None);
                 }
@@ -180,6 +185,30 @@ shared!(Select, T, false);
 shared!(MultiSelect, Vec<T>, true);
 
 impl<T> Select<'_, T> {
+    /// Render a small set of choices as inline buttons beside the question.
+    /// Left/Right and Up/Down navigate; Enter confirms. Descriptions, multiline
+    /// themes or insufficient width fall back to the regular vertical layout.
+    /// The theme's select-item formatter supplies each button's content.
+    pub fn inline(mut self) -> Self {
+        self.options.inline = true;
+        self
+    }
+
+    /// Bind case-insensitive ASCII keys to original item indices for immediate confirmation.
+    /// Search must be disabled. Keys must be printable, non-whitespace and unique
+    /// ignoring case. Invalid bindings produce a configuration error on interaction.
+    ///
+    /// ```no_run
+    /// let answer = choisir::Select::new().with_prompt("Continue?")
+    ///     .items([(true, "Yes"), (false, "No")]).default(1).inline()
+    ///     .shortcuts(&[('y', 0), ('n', 1)]).interact()?;
+    /// # Ok::<(), choisir::Error>(())
+    /// ```
+    pub fn shortcuts(mut self, shortcuts: &[(char, usize)]) -> Self {
+        self.options.shortcuts = shortcuts.to_vec();
+        self
+    }
+
     /// Highlight an original input index initially (default: zero).
     pub fn default(mut self, index: usize) -> Self {
         self.options.default = index;
@@ -253,6 +282,40 @@ mod tests {
                 .format_multi_select_prompt_item(&mut item, "API", true, false)
                 .unwrap();
             assert_eq!(console::strip_ansi_codes(&item), "  ✔ API");
+        }
+    }
+
+    #[test]
+    fn inline_boolean_choices_accept_arrows_enter_and_case_insensitive_shortcuts() {
+        for (keys, expected) in [
+            (vec![Key::Enter], false),
+            (vec![Key::ArrowLeft, Key::Enter], true),
+            (vec![Key::ArrowRight, Key::Enter], true),
+            (vec![Key::Char('y')], true),
+            (vec![Key::Char('Y')], true),
+            (vec![Key::Char('n')], false),
+            (vec![Key::Char('N')], false),
+        ] {
+            let o = Select::new()
+                .items([(true, "Yes"), (false, "No")])
+                .default(1)
+                .inline()
+                .shortcuts(&[('y', 0), ('n', 1)])
+                .options;
+            let mut state = State::new(&o.items, o.search, false, 0, 2, o.default);
+            state.inline = o.inline;
+            state.shortcuts = o.shortcuts;
+            let mut keys = keys.into_iter();
+            assert!(
+                interaction::drive(
+                    &o.items,
+                    &mut state,
+                    || Ok(keys.next().unwrap()),
+                    |_| Ok(())
+                )
+                .unwrap()
+            );
+            assert_eq!(Select::extract(o.items, &state), expected);
         }
     }
 
