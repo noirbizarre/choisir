@@ -1,6 +1,26 @@
 use choisir::{Confirm, CounterPosition, Error, Input, MultiSelect, SearchMode, Select};
 use dialoguer::theme::Theme;
 
+#[test]
+fn confirmation_placement_is_configurable_and_defaults_to_inline() {
+    use choisir::{ConfirmPosition, PromptLayout};
+    assert_eq!(
+        PromptLayout::default().confirm_position,
+        ConfirmPosition::Inline
+    );
+    assert_eq!(
+        PromptLayout::legacy().confirm_position,
+        ConfirmPosition::Inline
+    );
+    let _ = Confirm::new()
+        .with_prompt("Question")
+        .layout(PromptLayout {
+            confirm_position: ConfirmPosition::Below,
+            ..Default::default()
+        })
+        .clone();
+}
+
 struct CustomTheme;
 impl Theme for CustomTheme {}
 struct OwnedValue;

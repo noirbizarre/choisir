@@ -32,6 +32,8 @@ pub(crate) static DEFAULT_THEME: MinimalTheme = MinimalTheme::new();
 /// Confirm and Input prompts. No question-mark prefix or colon is added.
 /// Confirmations use padded, filled buttons: a dark-blue focused face, dark-gray
 /// unfocused face, green Y and red N. Accepted Yes/No answers retain those colors.
+/// Nonbreaking spaces keep the complete pair together whenever it fits an empty row.
+/// Below confirmation placement preserves the layout-owned newline and private boundary.
 /// Styles target stderr and respect console's color settings.
 #[derive(Clone, Debug)]
 pub struct MinimalTheme {
@@ -99,14 +101,14 @@ impl MinimalTheme {
         };
         // Keep focus visible even when console suppresses styles (for example, NO_COLOR).
         let padding = if active && face.apply_to("").to_string().is_empty() {
-            " › "
+            "\u{a0}›\u{a0}"
         } else {
-            "   "
+            "\u{a0}\u{a0}\u{a0}"
         };
         let label = if yes {
-            format!("{padding}{key}es   ")
+            format!("{padding}{key}es\u{a0}\u{a0}\u{a0}")
         } else {
-            format!("{padding}{key}o    ")
+            format!("{padding}{key}o\u{a0}\u{a0}\u{a0}\u{a0}")
         };
         styled_text(face, &label)
     }
@@ -120,8 +122,8 @@ impl MinimalTheme {
     ) -> fmt::Result {
         if !prompt.is_empty() {
             write!(f, "{}", styled_text(&self.prompt_style, prompt))?;
-            // Input owns an explicit heading/marker boundary for Below placement.
-            if !prompt.ends_with('\n') {
+            // Input and Confirm own explicit heading/control boundaries for Below placement.
+            if !prompt.ends_with(['\n', crate::layout::CONFIRM_BOUNDARY]) {
                 f.write_str(" ")?;
             }
         }
@@ -182,9 +184,10 @@ impl Theme for MinimalTheme {
         default: Option<bool>,
     ) -> fmt::Result {
         self.heading(f, prompt, None, "›")?;
+        // Nonbreaking padding and gap keep the pair intact regardless of ANSI styling or NO_COLOR.
         write!(
             f,
-            " {} {}",
+            " {}\u{a0}{}",
             self.confirm_button(true, default == Some(true)),
             self.confirm_button(false, default == Some(false))
         )
@@ -486,9 +489,17 @@ mod tests {
         theme.confirm_unselected_style = Style::new();
         theme.confirm_yes_style = Style::new();
         theme.confirm_no_style = Style::new();
-        assert_eq!(theme.confirm_button(true, true), " › Yes   ");
-        assert_eq!(theme.confirm_button(false, true), " › No    ");
-        assert_eq!(theme.confirm_button(true, false), "   Yes   ");
+        for (yes, active, visible) in [
+            (true, true, " › Yes   "),
+            (false, true, " › No    "),
+            (true, false, "   Yes   "),
+        ] {
+            let button = theme.confirm_button(yes, active);
+            assert!(!button.contains(' '));
+            assert!(button.contains('\u{a0}'));
+            assert_eq!(button.replace('\u{a0}', " "), visible);
+            assert_eq!(console::measure_text_width(&button), 9);
+        }
         assert_eq!(
             theme.confirm_button(true, true).chars().count(),
             theme.confirm_button(false, true).chars().count()

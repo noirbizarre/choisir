@@ -31,3 +31,26 @@ Show
 Sleep 1s
 Type "Y"
 Sleep 1500ms
+Hide
+Type "target/debug/examples/confirm_layouts"
+Enter
+Wait+Screen /Inline without help/
+Enter
+Wait+Screen /Inline with help/
+Enter
+Wait+Screen /Below without help/
+Show
+Sleep 1500ms
+Left
+Sleep 700ms
+Enter
+Wait+Screen /Below with help/
+Sleep 1500ms
+Enter
+Wait+Screen /Apply the selected configuration changes/
+Sleep 2s
+Enter
+Wait+Screen /Below context/
+Sleep 1500ms
+Enter
+Sleep 1500ms

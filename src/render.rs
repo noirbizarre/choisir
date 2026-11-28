@@ -1,10 +1,8 @@
-#[cfg(test)]
-use crate::layout::text::truncate;
-use crate::layout::text::{lines, wrapped_lines};
+use crate::layout::text::{confirmation_lines, lines, truncate, wrapped_lines};
 use crate::{
-    ContextPosition, PromptLayout, Result,
+    ConfirmPosition, ContextPosition, HeadingOverflow, PromptLayout, Result,
     layout::{
-        PromptMetadata,
+        CONFIRM_BOUNDARY, PromptMetadata,
         blocks::{self, Blocks},
         description, plain_boundaries,
     },
@@ -151,7 +149,7 @@ fn prepare<T>(
     context: &RenderContext<'_>,
     width: usize,
     inline: bool,
-) -> Result<Blocks> {
+) -> Result<(Blocks, Vec<String>)> {
     let layout = context.layout;
     let guidance = constraint_hint(items, state);
     let wrap = blocks::wraps(
@@ -204,6 +202,7 @@ fn prepare<T>(
     }
     blocks.keybindings(keys, layout, width, wrap);
     let question = blocks.question(context.prompt, layout);
+    let below = state.confirmation.is_some() && layout.confirm_position == ConfirmPosition::Below;
     let mut heading = String::new();
     if let Some(confirmation) = &state.confirmation {
         let active = if confirmation.show_default || confirmation.interacted {
@@ -211,9 +210,15 @@ fn prepare<T>(
         } else {
             None
         };
-        context
-            .theme
-            .format_confirm_prompt(&mut heading, &question, active)?;
+        context.theme.format_confirm_prompt(
+            &mut heading,
+            &if below {
+                format!("{question}\n{CONFIRM_BOUNDARY}")
+            } else {
+                question.clone()
+            },
+            active,
+        )?;
     } else if state.multiple {
         context
             .theme
@@ -224,6 +229,33 @@ fn prepare<T>(
             .format_select_prompt(&mut heading, &question)?;
     }
     heading = plain_boundaries(heading);
+    if below {
+        // Split logical rows from one theme call, retaining styles before laying out each block.
+        let (heading, controls) = confirmation_lines(&heading, usize::MAX)?;
+        let mut heading: Vec<_> = heading
+            .into_iter()
+            .flat_map(|row| {
+                if layout.heading_overflow == HeadingOverflow::Truncate {
+                    vec![truncate(&row, width)]
+                } else {
+                    wrapped_lines(&row, width)
+                }
+            })
+            .collect();
+        let controls = controls
+            .into_iter()
+            .flat_map(|row| wrapped_lines(&row, width))
+            .collect();
+        // An empty question should not consume the row that could keep a control visible.
+        if heading
+            .iter()
+            .all(|row| console::strip_ansi_codes(row).trim().is_empty())
+        {
+            heading.clear();
+        }
+        blocks.heading = heading;
+        return Ok((blocks, controls));
+    }
     if let Some(counter) = counter
         && context.counter == CounterPosition::Prompt
     {
@@ -253,7 +285,7 @@ fn prepare<T>(
             lines(&error, width)
         };
     }
-    Ok(blocks)
+    Ok((blocks, Vec::new()))
 }
 
 #[cfg(test)]
@@ -296,8 +328,11 @@ pub(crate) fn frame_configured<T>(
     let width = cols.saturating_sub(1);
     let budget = rows.saturating_sub(1).max(1);
     if state.confirmation.is_some() {
-        let mut blocks = prepare(items, state, context, width, true)?;
-        let mut interaction = std::mem::take(&mut blocks.heading);
+        let (mut blocks, mut interaction) = prepare(items, state, context, width, true)?;
+        let inline = context.layout.confirm_position == ConfirmPosition::Inline;
+        if inline {
+            interaction = std::mem::take(&mut blocks.heading);
+        }
         while interaction.len() > 1
             && interaction
                 .last()
@@ -310,7 +345,7 @@ pub(crate) fn frame_configured<T>(
         // Retain the button end of the opaque confirmation hook on short terminals.
         let excess = interaction.len().saturating_sub(available);
         interaction.drain(..excess);
-        return Ok(blocks.finish(interaction, true, width));
+        return Ok(blocks.finish(interaction, inline, width));
     }
     let mut matches = Matches::new(state.search, &state.query);
     let match_style = console::Style::new().for_stderr().yellow();
@@ -355,7 +390,7 @@ pub(crate) fn frame_configured<T>(
     } else {
         None
     };
-    let mut blocks = prepare(items, state, context, width, buttons.is_some())?;
+    let (mut blocks, _) = prepare(items, state, context, width, buttons.is_some())?;
     if let Some(mut buttons) = buttons {
         // Below-heading help is a separate block, never the target of inline choice insertion.
         if let Some(question) = blocks.heading.pop_if(|question| {

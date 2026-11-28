@@ -223,7 +223,7 @@ let selection = Select::new()
 | --- | --- |
 | `Inline` | Part of the heading, before its theme-generated suffix. |
 | `Above` | Above the question. |
-| `Below` | Below the heading, before vertical options; after a combined Confirm/inline-choice row. |
+| `Below` | Below the heading, before vertical options or Below Confirm controls; after combined inline controls. |
 | `Footer` | After choices and validation, before footer keybindings. |
 | `Hidden` | Omitted without changing behavior or keybindings. |
 
@@ -235,7 +235,8 @@ Counters retain their `.counter(...)` placement even when keybindings are moved 
 
 With no help, the existing compact presentation is retained. `HeadingOverflow::Auto` wraps headings with visible
 help or inline context; `Wrap` and `Truncate` provide explicit policies. `PromptLayout::legacy()` places help above
-the question and uses truncating selection headings. Confirm's opaque themed question/buttons block continues to wrap.
+the question and uses truncating selection headings. Confirm's combined inline question/buttons block continues to wrap;
+with separately placed controls, `Truncate` clips only the standalone heading. Controls always retain bounded wrapping.
 Wrapping uses Unicode word and grapheme boundaries, so combining marks and emoji are not split across rows.
 Tiny terminals give interaction priority over optional context.
 
@@ -363,6 +364,40 @@ The constructors and builders mirror Dialoguer 0.12's `Confirm`: `new`, `with_th
 For most callers, replacing `use dialoguer::Confirm` with `use choisir::Confirm` is sufficient.
 Return types use `choisir::Result` rather than `dialoguer::Result`; explicit error annotations must reflect that.
 
+`ConfirmPosition::Inline` is the default. MinimalTheme keeps the complete Yes/No pair beside the question when
+it fits; otherwise **both buttons move together to the next row**. When even an empty row is too narrow for
+the pair, ordinary word/grapheme wrapping keeps controls within the terminal bounds.
+
+Select `ConfirmPosition::Below` to always put the marker and buttons below the heading, with or without help:
+
+```rust
+use choisir::{Confirm, ConfirmPosition, PromptLayout};
+
+let confirmation = Confirm::new()
+    .with_prompt("Enable CI")
+    .with_help("Add a GitHub Actions workflow")
+    .layout(PromptLayout {
+        confirm_position: ConfirmPosition::Below,
+        ..Default::default()
+    });
+```
+
+```text
+Enable CI - Add a GitHub Actions workflow
+›    Yes       No
+```
+
+The buttons retain their filled styling and visible focus. Long headings wrap above the controls.
+With Below controls, `ContextPosition::Below` help and keyboard hints sit between the heading and buttons;
+Above and Footer context retain their usual positions. Inline controls retain their combined-block context
+ordering even when the pair wraps. Accepted summaries remain compact `Question · Yes/No`, without help.
+
+Custom confirmation formatters must preserve the supplied layout-owned newline and private boundary exactly
+once for Below placement. This lets choisir retain multiline theme output without parsing labels or styling.
+Formatters that discard or transform that boundary receive a configuration error; preserve the prompt argument
+verbatim or select Inline. Nonbreaking spaces connect the default button faces and gap as a single wrapping
+unit; custom themes can use them for equivalent grouping. They occupy ordinary space-width cells.
+
 Like Dialoguer, a new confirmation has no default: Enter waits for an explicit choice. `.default(false)` makes
 Enter choose No. `.show_default(false)` hides the initial highlight while retaining the configured default.
 `.report(false)` clears the prompt without reporting the accepted answer. `.wait_for_newline(true)` makes Y/N
@@ -379,9 +414,10 @@ MinimalTheme exposes `confirm_selected_style`, `confirm_unselected_style`, `conf
 ```bash
 mise run example inline_confirm
 mise run example confirm_options
+mise run example confirm_layouts
 ```
 
-![Filled confirmation buttons with arrow navigation and Y/N shortcuts](docs/assets/inline-confirm.gif)
+![Confirmation navigation, Below placement and keeping both buttons together on overflow](docs/assets/inline-confirm.gif)
 
 ### Other inline choices
 

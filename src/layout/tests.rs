@@ -571,6 +571,160 @@ fn confirmation_help_uses_the_same_metadata_without_decomposing_theme_buttons() 
 }
 
 #[test]
+fn below_confirmation_controls_follow_the_heading_and_below_context_with_or_without_help() {
+    let mut s = state(false);
+    s.active = Some(1);
+    s.confirmation = Some(Confirmation {
+        allow_cancel: true,
+        wait_for_newline: false,
+        show_default: true,
+        report: true,
+        interacted: false,
+    });
+    for help in [None, Some("Choose carefully"), Some("  ")] {
+        for place in [
+            ContextPosition::Inline,
+            ContextPosition::Above,
+            ContextPosition::Below,
+            ContextPosition::Footer,
+            ContextPosition::Hidden,
+        ] {
+            let layout = PromptLayout {
+                confirm_position: ConfirmPosition::Below,
+                help_position: place,
+                keybindings_position: ContextPosition::Hidden,
+                ..layout()
+            };
+            let rows = plain(&frame(
+                &prompt(help),
+                &layout,
+                &s,
+                &MinimalTheme::new(),
+                (24, 90),
+                CounterPosition::None,
+            ));
+            let heading = position(&rows, "Package");
+            let buttons = position(&rows, "Yes");
+            assert!(heading < buttons, "{rows:?}");
+            assert!(rows[buttons].starts_with('›') && rows[buttons].contains("No"));
+            if help == Some("Choose carefully") && place != ContextPosition::Hidden {
+                let context = position(&rows, "Choose carefully");
+                match place {
+                    ContextPosition::Inline => assert_eq!(context, heading),
+                    ContextPosition::Above => assert!(context < heading),
+                    ContextPosition::Below => assert!(heading < context && context < buttons),
+                    ContextPosition::Footer => assert!(buttons < context),
+                    ContextPosition::Hidden => unreachable!(),
+                }
+            } else {
+                assert_eq!(rows.len(), 2);
+            }
+            assert!(rows.iter().all(|row| !row.contains(CONFIRM_BOUNDARY)));
+        }
+    }
+    let layout = PromptLayout {
+        confirm_position: ConfirmPosition::Below,
+        keybindings_position: ContextPosition::Hidden,
+        ..layout()
+    };
+    let rows = frame(
+        &PromptMetadata::default(),
+        &layout,
+        &s,
+        &MinimalTheme::new(),
+        (24, 90),
+        CounterPosition::None,
+    );
+    assert_eq!(rows.len(), 1);
+    assert!(console::strip_ansi_codes(&rows[0]).starts_with('›'));
+}
+
+#[test]
+fn below_confirmation_preserves_multiline_custom_hooks_and_standard_dialoguer_themes() {
+    struct MultilineTheme;
+    impl Theme for MultilineTheme {
+        fn format_confirm_prompt(
+            &self,
+            f: &mut dyn fmt::Write,
+            prompt: &str,
+            _: Option<bool>,
+        ) -> fmt::Result {
+            write!(
+                f,
+                "\x1b[1mcustom heading\n{prompt}\x1b[0mcontrols A\ncontrols B"
+            )
+        }
+    }
+    let mut s = state(false);
+    s.confirmation = Some(Confirmation {
+        allow_cancel: true,
+        wait_for_newline: false,
+        show_default: true,
+        report: true,
+        interacted: false,
+    });
+    let layout = PromptLayout {
+        confirm_position: ConfirmPosition::Below,
+        help_position: ContextPosition::Below,
+        keybindings_position: ContextPosition::Hidden,
+        ..layout()
+    };
+    let rows = plain(&frame(
+        &prompt(Some("Context")),
+        &layout,
+        &s,
+        &MultilineTheme,
+        (24, 90),
+        CounterPosition::None,
+    ));
+    assert_eq!(
+        rows,
+        [
+            "custom heading",
+            "Package",
+            "Context",
+            "controls A",
+            "controls B"
+        ]
+    );
+    for theme in [&SimpleTheme as &dyn Theme, &ColorfulTheme::default()] {
+        let rows = plain(&frame(
+            &prompt(Some("Context")),
+            &layout,
+            &s,
+            theme,
+            (24, 90),
+            CounterPosition::None,
+        ));
+        assert!(position(&rows, "Package") < position(&rows, "Context"));
+        assert!(rows.iter().all(|row| !row.contains(CONFIRM_BOUNDARY)));
+    }
+    for rows in 1..6 {
+        for cols in 12..45 {
+            let output = frame(
+                &prompt(Some("A long explanation with Unicode 界 and 👩‍👩‍👧‍👦")),
+                &layout,
+                &s,
+                &MinimalTheme::new(),
+                (rows, cols),
+                CounterPosition::None,
+            );
+            assert!(output.len() <= rows.saturating_sub(1).max(1));
+            assert!(
+                output
+                    .iter()
+                    .all(|row| console::measure_text_width(row) < cols)
+            );
+            let text = plain(&output).join("\n");
+            assert!(
+                text.contains("Yes") || text.contains("No"),
+                "{rows}x{cols}: {text:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn prompt_help_does_not_become_searchable_option_content() {
     let mut s = state(false);
     s.search = SearchMode::Typeahead;

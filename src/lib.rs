@@ -25,6 +25,10 @@
 //! Selection `interact_opt` reports cancellation as `None`; `interact` returns [`Error::Cancelled`].
 //! [`Confirm`] mirrors Dialoguer's boolean API and additionally supports arrows.
 //! Its strict interaction ignores Escape/Q; optional interaction allows cancellation.
+//! [`ConfirmPosition::Below`] places its controls below the heading and Below context,
+//! with or without help. Inline is the default; MinimalTheme keeps the button pair together
+//! when it can fit an empty row, moving both to the next row on overflow.
+//! Custom confirmation formatters must preserve the layout-owned newline/boundary for Below placement.
 //! [`Select::inline`] renders small choice sets beside the question with Left/Right
 //! navigation. [`Select::shortcuts`] binds ASCII keys to immediately confirm original
 //! item indices when search is disabled (for example, Y/N for a `Select<bool>`).
@@ -68,8 +72,8 @@ pub use confirm::Confirm;
 pub use error::{Error, Result};
 pub use input::Input;
 pub use layout::{
-    ContextPosition, DefaultDisplay, DescriptionPosition, HeadingOverflow, InputPosition,
-    PromptLayout,
+    ConfirmPosition, ContextPosition, DefaultDisplay, DescriptionPosition, HeadingOverflow,
+    InputPosition, PromptLayout,
 };
 pub use render::CounterPosition;
 pub use state::SearchMode;

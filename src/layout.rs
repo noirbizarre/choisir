@@ -6,6 +6,20 @@ pub(crate) mod blocks;
 pub(crate) mod description;
 pub(crate) mod text;
 
+// Caller controls are sanitized before this boundary is introduced; it never reaches terminal output.
+pub(crate) const CONFIRM_BOUNDARY: char = '\u{1e}';
+
+/// Placement of Confirm's buttons, independent of contextual-help placement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ConfirmPosition {
+    /// Prefer the question line; MinimalTheme moves the complete pair together on overflow.
+    #[default]
+    Inline,
+    /// Always place controls below the question and any Below-positioned context.
+    Below,
+}
+
 /// Placement of Input's editable line, independent of contextual-help placement.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -54,7 +68,8 @@ pub enum ContextPosition {
     /// Display context above the question.
     Above,
     /// Display context below the heading, before vertical options.
-    /// Confirm's question and buttons form one block, so context follows that block.
+    /// With inline Confirm controls, context follows the combined question/buttons block.
+    /// With Below controls, context sits between the heading and buttons.
     Below,
     /// Display context after choices and validation. Keyboard hints follow other footer context.
     Footer,
@@ -85,6 +100,7 @@ pub enum HeadingOverflow {
 /// keep one physical row, prioritizing the label and ellipsizing explanatory text.
 /// Input defaults to ghost previews and Auto editor placement; option descriptions,
 /// counters and proactive selection-limit guidance do not apply to Input.
+/// Confirm defaults to Inline controls; Below controls follow the heading and Below context.
 ///
 /// ```no_run
 /// use choisir::{ContextPosition, PromptLayout, Select};
@@ -125,6 +141,8 @@ pub struct PromptLayout {
     pub input_default_display: DefaultDisplay,
     /// Input ghost-preview style (default: dim terminal foreground).
     pub input_ghost_style: Style,
+    /// Confirmation-button placement (default: Inline). Other widgets ignore this setting.
+    pub confirm_position: ConfirmPosition,
 }
 
 impl Default for PromptLayout {
@@ -142,6 +160,7 @@ impl Default for PromptLayout {
             input_position: InputPosition::Auto,
             input_default_display: DefaultDisplay::Ghost,
             input_ghost_style: Style::new().for_stderr().dim(),
+            confirm_position: ConfirmPosition::Inline,
         }
     }
 }
@@ -149,7 +168,7 @@ impl Default for PromptLayout {
 impl PromptLayout {
     /// Above-question help, truncating selection headings and plain Below descriptions.
     /// Input prefers inline editing with theme-owned default hints.
-    /// Confirm retains its wrapped question/buttons presentation.
+    /// Confirm retains Inline controls and its wrapped question/buttons presentation.
     pub fn legacy() -> Self {
         Self {
             help_position: ContextPosition::Above,

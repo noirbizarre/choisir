@@ -58,12 +58,13 @@ impl<'a> Confirm<'a> {
             wait_for_newline: false,
         }
     }
-    /// Set the question displayed beside the buttons.
+    /// Set the question displayed beside or above the buttons, according to PromptLayout.
     pub fn with_prompt(mut self, prompt: impl Into<String>) -> Self {
         self.prompt.question = prompt.into();
         self
     }
     /// Add prompt-level help, dimmed inline by default and omitted from accepted summaries.
+    /// With Below controls, Below-positioned help sits between the heading and buttons.
     pub fn with_help(mut self, help: impl Into<String>) -> Self {
         self.prompt.help = Some(help.into());
         self
@@ -351,6 +352,74 @@ mod tests {
             "Question custom answer"
         );
         assert_eq!(theme.answered.get(), Some(true));
+    }
+
+    #[test]
+    fn the_complete_button_pair_stays_inline_at_exact_fit_and_moves_together_on_overflow() {
+        use crate::{
+            ConfirmPosition, ContextPosition, layout::PromptMetadata, theme::MinimalTheme,
+        };
+        for color in [false, true] {
+            let mut theme = MinimalTheme::new();
+            theme.confirm_selected_style = theme.confirm_selected_style.force_styling(color);
+            theme.confirm_unselected_style = theme.confirm_unselected_style.force_styling(color);
+            theme.confirm_yes_style = theme.confirm_yes_style.force_styling(color);
+            theme.confirm_no_style = theme.confirm_no_style.force_styling(color);
+            for default in [None, Some(true), Some(false)] {
+                let mut confirm = Confirm::with_theme(&theme);
+                if let Some(value) = default {
+                    confirm = confirm.default(value);
+                }
+                let items = choices();
+                let state = confirm.state(true, &items);
+                let prompt = PromptMetadata {
+                    question: "Question".into(),
+                    help: None,
+                };
+                for position in [ConfirmPosition::Inline, ConfirmPosition::Below] {
+                    let layout = PromptLayout {
+                        confirm_position: position,
+                        keybindings_position: ContextPosition::Hidden,
+                        ..Default::default()
+                    };
+                    let context = render::RenderContext {
+                        prompt: &prompt,
+                        layout: &layout,
+                        theme: &theme,
+                        counter: CounterPosition::None,
+                    };
+                    // Question (8) + space/marker/space (3) + pair (19) = 30 usable columns.
+                    for cols in [30, 31, 32] {
+                        let frame =
+                            render::frame_configured(&items, &state, &context, 24, cols).unwrap();
+                        let plain: Vec<_> = frame
+                            .iter()
+                            .map(|row| console::strip_ansi_codes(row).replace('\u{a0}', " "))
+                            .collect();
+                        let below = position == ConfirmPosition::Below || cols == 30;
+                        assert_eq!(plain.len(), if below { 2 } else { 1 }, "{plain:?}");
+                        let buttons = &plain[usize::from(below)];
+                        assert!(
+                            buttons.contains("Yes") && buttons.contains("No"),
+                            "{plain:?}"
+                        );
+                        assert_eq!(
+                            console::measure_text_width(
+                                &buttons.trim_end()[buttons.find("Yes").unwrap()..]
+                            ),
+                            12
+                        );
+                        if below {
+                            assert!(!plain[0].contains("Yes") && !plain[0].contains("No"));
+                        }
+                        if color {
+                            assert!(frame[usize::from(below)].contains("\x1b[48;5;236m"));
+                            assert!(frame.iter().all(|row| !row.contains('\u{1e}')));
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

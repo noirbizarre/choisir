@@ -300,6 +300,10 @@ Input has deterministic grapheme-editor, typed-submission, layout and cursor-awa
 terminal-mode/cursor restoration, shorter ghost replacement and stdout redirection. Keep PTY tooling out of
 ordinary build dependencies. Input uses Dialoguer's Theme and InputValidator traits; Password remains Dialoguer-owned.
 Custom input formatters must preserve layout-owned newlines for exact Below editor placement.
+Below confirmation formatters must preserve the supplied layout newline and private boundary exactly once;
+forwarding the prompt argument verbatim supports multiline headings and controls. Inline mode needs no boundary.
+Confirm placement and overflow tests live in `src/confirm.rs` and `src/layout/tests.rs`; session transcripts in
+`src/interaction.rs` verify that resizing and cancellation clear every heading and control row.
 
 ## Terminal recordings
 

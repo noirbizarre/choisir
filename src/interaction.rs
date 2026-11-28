@@ -249,6 +249,119 @@ mod tests {
     }
 
     #[test]
+    fn confirmation_redraws_clear_every_row_in_both_placements_on_resize_and_cancellation() {
+        use crate::ConfirmPosition;
+        for position in [ConfirmPosition::Inline, ConfirmPosition::Below] {
+            for report in [false, true] {
+                for ending in [Key::Enter, Key::Escape, Key::CtrlC, Key::Char('q')] {
+                    let accepted = ending == Key::Enter;
+                    let items: Vec<_> = items().into_iter().take(2).collect();
+                    let mut state = State::new(&items, SearchMode::Disabled, false, 0, 2, 0);
+                    state.active = Some(1);
+                    state.confirmation = Some(Confirmation {
+                        allow_cancel: true,
+                        wait_for_newline: true,
+                        show_default: false,
+                        report,
+                        interacted: false,
+                    });
+                    let metadata = PromptMetadata {
+                        question: "A long confirmation question with Unicode 界".into(),
+                        help: Some("Context to clear after resizing".into()),
+                    };
+                    let layout = PromptLayout {
+                        confirm_position: position,
+                        help_position: ContextPosition::Below,
+                        ..Default::default()
+                    };
+                    let context = RenderContext {
+                        prompt: &metadata,
+                        layout: &layout,
+                        theme: &crate::theme::MinimalTheme::new(),
+                        counter: CounterPosition::None,
+                    };
+                    let events = RefCell::new(Vec::new());
+                    let mut heights = Vec::new();
+                    let mut previous = 0;
+                    let mut sizes = [(24, 90), (8, 23), (24, 60)].into_iter();
+                    let mut keys = [Key::Char('y'), Key::ArrowRight, ending].into_iter();
+                    let result = drive(
+                        &items,
+                        &mut state,
+                        || Ok(keys.next().unwrap()),
+                        |state| {
+                            let (rows, cols) = sizes.next().unwrap();
+                            let frame =
+                                render::frame_configured(&items, state, &context, rows, cols)?;
+                            assert!(
+                                frame
+                                    .iter()
+                                    .all(|row| !row.contains(crate::layout::CONFIRM_BOUNDARY))
+                            );
+                            heights.push(frame.len());
+                            redraw(
+                                &mut previous,
+                                &frame,
+                                |rows| {
+                                    events.borrow_mut().push(Event::Clear(rows));
+                                    Ok(())
+                                },
+                                |text| {
+                                    events.borrow_mut().push(Event::Write(text.into()));
+                                    Ok(())
+                                },
+                            )
+                        },
+                    );
+                    assert_eq!(
+                        finish(
+                            &items,
+                            &state,
+                            &context,
+                            &mut previous,
+                            result,
+                            |rows| {
+                                events.borrow_mut().push(Event::Clear(rows));
+                                Ok(())
+                            },
+                            |text| {
+                                events.borrow_mut().push(Event::Write(text.into()));
+                                Ok(())
+                            }
+                        )
+                        .unwrap(),
+                        accepted
+                    );
+                    assert_eq!(previous, 0);
+                    assert!(heights.windows(2).any(|pair| pair[0] != pair[1]));
+                    let events = events.into_inner();
+                    let cleared: Vec<_> = events
+                        .iter()
+                        .filter_map(|event| match event {
+                            Event::Clear(rows) => Some(*rows),
+                            _ => None,
+                        })
+                        .collect();
+                    assert_eq!(
+                        cleared,
+                        std::iter::once(0).chain(heights).collect::<Vec<_>>()
+                    );
+                    if accepted && report {
+                        let Some(Event::Write(summary)) = events.last() else {
+                            panic!("missing summary")
+                        };
+                        let summary = console::strip_ansi_codes(summary);
+                        assert!(summary.ends_with("· No"));
+                        assert!(!summary.contains("Context") && !summary.contains('\n'));
+                    } else {
+                        assert!(matches!(events.last(), Some(Event::Clear(_))));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn report_false_still_cleans_context_but_does_not_format_an_answer() {
         let items = items();
         let mut state = State::new(&items, SearchMode::Disabled, false, 0, 4, 0);
