@@ -28,6 +28,12 @@
 //! [`Select::inline`] renders small choice sets beside the question with Left/Right
 //! navigation. [`Select::shortcuts`] binds ASCII keys to immediately confirm original
 //! item indices when search is disabled (for example, Y/N for a `Select<bool>`).
+//!
+//! All three widgets accept `with_help` and `layout` with [`PromptLayout`]. Help is
+//! dimmed on the question line by default; [`ContextPosition`] moves or hides help,
+//! keyboard hints and optional constraint guidance. Summaries contain only the
+//! question and accepted values. [`HeadingOverflow`] controls wrapping, while
+//! [`PromptLayout::legacy`] provides above-question help and truncating headings.
 
 #![warn(missing_docs)]
 
@@ -35,6 +41,7 @@ mod confirm;
 pub mod error;
 mod interaction;
 mod keyboard;
+mod layout;
 mod render;
 mod search;
 mod state;
@@ -43,6 +50,7 @@ mod widgets;
 
 pub use confirm::Confirm;
 pub use error::{Error, Result};
+pub use layout::{ContextPosition, HeadingOverflow, PromptLayout};
 pub use render::CounterPosition;
 pub use state::SearchMode;
 pub use widgets::{MultiSelect, Select};

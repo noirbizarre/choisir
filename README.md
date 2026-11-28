@@ -132,6 +132,74 @@ An empty option list, invalid original indices, impossible bounds or excessive p
 errors, checked before opening a terminal. Terminal and custom-theme failures are typed errors implementing
 `miette::Diagnostic` with recovery hints.
 
+### Prompt help and layout
+
+Select, MultiSelect and Confirm share `.with_help(...)` and `.layout(PromptLayout)` builders. The question and
+help remain separate metadata; help defaults to dim text on the heading, before the theme's suffix:
+
+```text
+Package - Choose the terminal package to include ›
+```
+
+```rust
+use choisir::{ContextPosition, PromptLayout, Select};
+
+let selection = Select::new()
+    .with_prompt("Package")
+    .with_help("Choose the terminal package to include")
+    .layout(PromptLayout {
+        help_position: ContextPosition::Footer,
+        keybindings_position: ContextPosition::Hidden,
+        ..Default::default()
+    })
+    .items([(1, "console"), (2, "dialoguer")]);
+```
+
+`ContextPosition` works independently for help, keyboard hints, and proactive limit guidance:
+
+| Position | Presentation |
+| --- | --- |
+| `Inline` | Part of the heading, before its theme-generated suffix. |
+| `Above` | Above the question. |
+| `Below` | Below the heading, before vertical options; after a combined Confirm/inline-choice row. |
+| `Footer` | After choices and validation, before footer keybindings. |
+| `Hidden` | Omitted without changing behavior or keybindings. |
+
+`PromptLayout` defaults to inline help, footer keybindings, and hidden proactive constraint hints. Configure
+`help_style` with a console Style and `help_separator` (default `" - "`) for independently styled annotations.
+Set `constraint_hints_position` to show guidance such as “Select between 1 and 2” while the selection is valid.
+An invalid count still displays its red error below the choices; redundant guidance is suppressed.
+Counters retain their `.counter(...)` placement even when keybindings are moved or hidden.
+
+With no help, the existing compact presentation is retained. `HeadingOverflow::Auto` wraps headings with visible
+help or inline context; `Wrap` and `Truncate` provide explicit policies. `PromptLayout::legacy()` places help above
+the question and uses truncating selection headings. Confirm's opaque themed question/buttons block continues to wrap.
+Wrapping uses Unicode word and grapheme boundaries, so combining marks and emoji are not split across rows.
+Tiny terminals give interaction priority over optional context.
+
+Missing, empty or sanitized-whitespace-only help adds neither a separator nor a blank row. Question, help and
+separator text are sanitized before library styling. Inline help does not inherit the question's bold/color
+attributes; normal Dialoguer theme hooks still own the question, prefix and suffix. Custom themes should retain
+inline ANSI styles, as they do for highlighted search matches.
+
+**Completed summaries always omit help, counters, limit guidance and keyboard hints**, retaining only the
+question and accepted values. Help is not searchable option content and does not affect selection identity.
+
+```bash
+mise run example select_help
+mise run example prompt_layouts
+mise run example multi_select_layout
+mise run example confirm_help
+```
+
+![Help placements, independent styling and legacy layout](docs/assets/prompt-layouts.gif)
+
+![Below-heading help, prompt counter and optional limit guidance](docs/assets/layout-constraints.gif)
+
+This shared layout work implements [#1](https://github.com/noirbizarre/choisir/issues/1). Structured text input,
+ghost defaults and conditional editable-line placement are tracked in [#6](https://github.com/noirbizarre/choisir/issues/6);
+inline option descriptions are tracked separately in [#5](https://github.com/noirbizarre/choisir/issues/5).
+
 ### Confirmation buttons
 
 `Confirm` returns a boolean and presents padded, filled Yes/No buttons, with a green Y and red N.
@@ -268,18 +336,22 @@ Cargo's native example commands also work:
 
 ```bash
 cargo run --example select_basic
+cargo run --example select_help
+cargo run --example prompt_layouts
 cargo run --example select_typed
 cargo run --example select_typeahead
 cargo run --example select_fuzzy --features fuzzy
 cargo run --example multi_select_basic
 cargo run --example multi_select_preselected
 cargo run --example multi_select_constraints
+cargo run --example multi_select_layout
 cargo run --example multi_select_fuzzy --features fuzzy
 cargo run --example multi_select_invert
 cargo run --example dialoguer_confirm
 cargo run --example dialoguer_prompts
 cargo run --example inline_confirm
 cargo run --example confirm_options
+cargo run --example confirm_help
 cargo run --example minimal_theme
 cargo run --example custom_theme
 ```

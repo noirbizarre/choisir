@@ -6,6 +6,33 @@ impl Theme for CustomTheme {}
 struct OwnedValue;
 
 #[test]
+fn shared_prompt_layout_builders_accept_owned_values_and_cloneable_confirmations() {
+    use choisir::{ContextPosition, HeadingOverflow, PromptLayout};
+    let layout = PromptLayout {
+        help_position: ContextPosition::Below,
+        keybindings_position: ContextPosition::Hidden,
+        help_separator: " | ".into(),
+        heading_overflow: HeadingOverflow::Wrap,
+        ..Default::default()
+    };
+    let _ = Select::new()
+        .with_prompt("Package")
+        .with_help("Context")
+        .layout(layout.clone())
+        .item(OwnedValue, "One");
+    let _ = MultiSelect::new()
+        .with_prompt("Package")
+        .with_help("Context")
+        .layout(layout.clone())
+        .item(OwnedValue, "One");
+    let _ = Confirm::new()
+        .with_prompt("Continue?")
+        .with_help("Context")
+        .layout(layout)
+        .clone();
+}
+
+#[test]
 fn confirm_supports_dialoguer_style_builders_and_boolean_interaction_signatures() {
     let theme = choisir::theme::MinimalTheme::default();
     let confirm = Confirm::with_theme(&theme)

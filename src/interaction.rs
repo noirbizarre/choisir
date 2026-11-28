@@ -1,9 +1,9 @@
 use crate::{
-    CounterPosition, Error, Result, keyboard, render,
+    Error, Result, keyboard,
+    render::{self, RenderContext},
     state::{Item, Outcome, State},
 };
 use console::{Key, Term};
-use dialoguer::theme::Theme;
 
 // The guard restores cursor visibility even if formatting or terminal I/O fails.
 struct Cursor<F: FnMut()>(F);
@@ -36,9 +36,7 @@ pub(crate) fn run<T>(
     term: &Term,
     items: &[Item<T>],
     state: &mut State,
-    prompt: &str,
-    theme: &dyn Theme,
-    counter: CounterPosition,
+    context: &RenderContext<'_>,
 ) -> Result<bool> {
     if !term.is_term() {
         return Err(Error::NotTerminal);
@@ -55,27 +53,46 @@ pub(crate) fn run<T>(
         || Ok(term.read_key_raw()?),
         |state| {
             let (rows, cols) = term.size();
-            let frame = render::frame(
-                items,
-                state,
-                prompt,
-                theme,
-                rows as usize,
-                cols as usize,
-                counter,
-            )?;
+            let frame =
+                render::frame_configured(items, state, context, rows as usize, cols as usize)?;
             term.flush()?;
-            term.clear_last_lines(previous)?;
-            previous = 0;
-            // A single write avoids presenting partially drawn rows on unbuffered terminals.
-            term.write_line(&frame.join("\n"))?;
-            previous = frame.len();
+            redraw(
+                &mut previous,
+                &frame,
+                |rows| Ok(term.clear_last_lines(rows)?),
+                |text| Ok(term.write_line(text)?),
+            )?;
             term.flush()?;
             Ok(())
         },
     );
-    // Always attempt frame cleanup; an original failure is more informative than a cleanup failure.
-    let cleanup = term.flush().and_then(|()| term.clear_last_lines(previous));
+    let accepted = finish(
+        items,
+        state,
+        context,
+        &mut previous,
+        result,
+        |rows| {
+            term.flush()?;
+            Ok(term.clear_last_lines(rows)?)
+        },
+        |text| Ok(term.write_line(text)?),
+    )?;
+    term.flush()?;
+    Ok(accepted)
+}
+
+fn finish<T>(
+    items: &[Item<T>],
+    state: &State,
+    context: &RenderContext<'_>,
+    previous: &mut usize,
+    result: Result<bool>,
+    clear: impl FnOnce(usize) -> Result<()>,
+    write: impl FnOnce(&str) -> Result<()>,
+) -> Result<bool> {
+    // Always attempt cleanup, preserving the original interaction error if cleanup also fails.
+    let cleanup = clear_frame(previous, clear);
     let accepted = result?;
     cleanup?;
     if accepted
@@ -84,16 +101,315 @@ pub(crate) fn run<T>(
             .as_ref()
             .is_none_or(|confirmation| confirmation.report)
     {
-        term.write_line(&render::summary(items, state, prompt, theme)?)?;
+        write(&render::summary(
+            items,
+            state,
+            &context.prompt.question,
+            context.theme,
+        )?)?;
     }
-    term.flush()?;
     Ok(accepted)
+}
+
+fn clear_frame(previous: &mut usize, clear: impl FnOnce(usize) -> Result<()>) -> Result<()> {
+    clear(*previous)?;
+    *previous = 0;
+    Ok(())
+}
+
+fn redraw(
+    previous: &mut usize,
+    frame: &[String],
+    clear: impl FnOnce(usize) -> Result<()>,
+    write: impl FnOnce(&str) -> Result<()>,
+) -> Result<()> {
+    clear_frame(previous, clear)?;
+    // Keep a single write so a terminal never observes separate partially redrawn rows.
+    write(&frame.join("\n"))?;
+    *previous = frame.len();
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Cursor;
-    use std::cell::Cell;
+    use super::*;
+    use crate::{
+        ContextPosition, CounterPosition, PromptLayout, SearchMode, layout::PromptMetadata,
+        state::Confirmation,
+    };
+    use dialoguer::theme::SimpleTheme;
+    use std::cell::{Cell, RefCell};
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum Event {
+        Clear(usize),
+        Write(String),
+    }
+
+    fn items() -> Vec<Item<usize>> {
+        ["Alpha", "Beta", "Gamma", "Delta"]
+            .into_iter()
+            .enumerate()
+            .map(|(value, label)| Item {
+                value,
+                label: label.into(),
+                description: None,
+                selected: false,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn redraws_clear_every_old_heading_row_on_resize_validation_acceptance_and_cancellation() {
+        for accept in [false, true] {
+            let items = items();
+            let mut state = State::new(&items, SearchMode::Disabled, true, 1, 2, 0);
+            let metadata = PromptMetadata { question: "Package".into(), help: Some("Choose at least one package from the list; selections stay stable while filtering.".into()) };
+            let layout = PromptLayout::default();
+            let context = RenderContext {
+                prompt: &metadata,
+                layout: &layout,
+                theme: &SimpleTheme,
+                counter: CounterPosition::None,
+            };
+            let events = RefCell::new(Vec::new());
+            let mut heights = Vec::new();
+            let mut previous = 0;
+            let mut sizes = [(24, 80), (12, 28), (24, 100)].into_iter();
+            let mut keys = [
+                Key::Enter,
+                Key::Char(' '),
+                if accept { Key::Enter } else { Key::Escape },
+            ]
+            .into_iter();
+            let result = drive(
+                &items,
+                &mut state,
+                || Ok(keys.next().unwrap()),
+                |state| {
+                    let (rows, cols) = sizes.next().unwrap();
+                    let frame = render::frame_configured(&items, state, &context, rows, cols)?;
+                    heights.push(frame.len());
+                    redraw(
+                        &mut previous,
+                        &frame,
+                        |rows| {
+                            events.borrow_mut().push(Event::Clear(rows));
+                            Ok(())
+                        },
+                        |text| {
+                            events.borrow_mut().push(Event::Write(text.into()));
+                            Ok(())
+                        },
+                    )
+                },
+            );
+            assert_eq!(
+                finish(
+                    &items,
+                    &state,
+                    &context,
+                    &mut previous,
+                    result,
+                    |rows| {
+                        events.borrow_mut().push(Event::Clear(rows));
+                        Ok(())
+                    },
+                    |text| {
+                        events.borrow_mut().push(Event::Write(text.into()));
+                        Ok(())
+                    }
+                )
+                .unwrap(),
+                accept
+            );
+            assert_eq!(previous, 0);
+            assert!(heights.windows(2).any(|pair| pair[0] != pair[1]));
+            let events = events.into_inner();
+            let cleared: Vec<_> = events
+                .iter()
+                .filter_map(|event| {
+                    if let Event::Clear(rows) = event {
+                        Some(*rows)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            assert_eq!(
+                cleared,
+                std::iter::once(0).chain(heights).collect::<Vec<_>>()
+            );
+            if accept {
+                assert_eq!(events.last(), Some(&Event::Write("Package: Alpha".into())));
+            } else {
+                assert!(matches!(events.last(), Some(Event::Clear(_))));
+            }
+        }
+    }
+
+    #[test]
+    fn report_false_still_cleans_context_but_does_not_format_an_answer() {
+        let items = items();
+        let mut state = State::new(&items, SearchMode::Disabled, false, 0, 4, 0);
+        state.confirmation = Some(Confirmation {
+            allow_cancel: true,
+            wait_for_newline: false,
+            show_default: true,
+            report: false,
+            interacted: false,
+        });
+        let metadata = PromptMetadata {
+            question: "Question".into(),
+            help: Some("Context to clean up".into()),
+        };
+        let layout = PromptLayout {
+            help_position: ContextPosition::Above,
+            ..Default::default()
+        };
+        let context = RenderContext {
+            prompt: &metadata,
+            layout: &layout,
+            theme: &SimpleTheme,
+            counter: CounterPosition::None,
+        };
+        let mut previous = render::frame_configured(&items, &state, &context, 24, 30)
+            .unwrap()
+            .len();
+        let expected = previous;
+        assert!(
+            finish(
+                &items,
+                &state,
+                &context,
+                &mut previous,
+                Ok(true),
+                |rows| {
+                    assert_eq!(rows, expected);
+                    Ok(())
+                },
+                |_| panic!("report(false) must not write a summary")
+            )
+            .unwrap()
+        );
+        assert_eq!(previous, 0);
+    }
+
+    #[test]
+    fn cleanup_failures_do_not_replace_the_original_interaction_error() {
+        let items = items();
+        let state = State::new(&items, SearchMode::Disabled, false, 0, 4, 0);
+        let metadata = PromptMetadata::default();
+        let layout = PromptLayout::default();
+        let context = RenderContext {
+            prompt: &metadata,
+            layout: &layout,
+            theme: &SimpleTheme,
+            counter: CounterPosition::None,
+        };
+        let mut previous = 3;
+        let error = finish(
+            &items,
+            &state,
+            &context,
+            &mut previous,
+            Err(std::io::Error::other("read failed").into()),
+            |_| Err(std::io::Error::other("clear failed").into()),
+            |_| panic!("failed interaction must not report an answer"),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("read failed"));
+        assert_eq!(previous, 3);
+    }
+
+    #[test]
+    fn a_failed_redraw_does_not_record_an_unwritten_frame() {
+        let mut previous = 3;
+        let error = redraw(
+            &mut previous,
+            &["new heading".into(), "choice".into()],
+            |rows| {
+                assert_eq!(rows, 3);
+                Ok(())
+            },
+            |_| Err(std::io::Error::other("write failed").into()),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("write failed"));
+        assert_eq!(previous, 0);
+    }
+
+    #[test]
+    fn every_widgets_completed_summary_omits_context_hints_and_counters() {
+        let items = items();
+        for kind in 0..3 {
+            let mut state = State::new(&items, SearchMode::Disabled, kind == 1, 0, 4, 0);
+            state.selected[0] = true;
+            if kind == 1 {
+                state.min = 1;
+                state.max = 2;
+            }
+            if kind == 2 {
+                state.confirmation = Some(Confirmation {
+                    allow_cancel: true,
+                    wait_for_newline: false,
+                    show_default: true,
+                    report: true,
+                    interacted: false,
+                });
+            }
+            for position in [
+                ContextPosition::Inline,
+                ContextPosition::Above,
+                ContextPosition::Below,
+                ContextPosition::Footer,
+            ] {
+                let metadata = PromptMetadata {
+                    question: "Question".into(),
+                    help: Some("Discard this context".into()),
+                };
+                let layout = PromptLayout {
+                    help_position: position,
+                    constraint_hints_position: ContextPosition::Above,
+                    ..Default::default()
+                };
+                let theme = crate::theme::MinimalTheme::new();
+                let context = RenderContext {
+                    prompt: &metadata,
+                    layout: &layout,
+                    theme: &theme,
+                    counter: CounterPosition::Prompt,
+                };
+                let mut previous = render::frame_configured(&items, &state, &context, 24, 120)
+                    .unwrap()
+                    .len();
+                let mut summary = String::new();
+                assert!(
+                    finish(
+                        &items,
+                        &state,
+                        &context,
+                        &mut previous,
+                        Ok(true),
+                        |_| Ok(()),
+                        |text| {
+                            summary = console::strip_ansi_codes(text).into_owned();
+                            Ok(())
+                        }
+                    )
+                    .unwrap()
+                );
+                assert_eq!(
+                    summary,
+                    if kind == 2 {
+                        "Question · Yes"
+                    } else {
+                        "Question · Alpha"
+                    }
+                );
+            }
+        }
+    }
 
     #[test]
     fn cursor_restoration_runs_on_normal_return_and_unwinding() {

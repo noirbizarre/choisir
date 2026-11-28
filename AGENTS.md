@@ -19,6 +19,8 @@ checks is a comment, and it will be violated.
 3. **Filtering preserves identity and global inversion includes hidden options** — enforced by `src/tests.rs`.
 4. **Key decoding is centralized and ignores Tab/Ctrl+I** — enforced by the keyboard tests in `src/tests.rs`.
 5. **Confirm returns bool and respects Dialoguer-style builders** — enforced by `src/confirm.rs` and public API tests.
+6. **Prompt context is separately styled, omitted from summaries and physically cleared** — enforced by
+   `src/layout/tests.rs` and session transcript tests in `src/interaction.rs`.
 
 ## Layout
 
@@ -27,6 +29,7 @@ src/
 ├── lib.rs          public exports and crate documentation
 ├── widgets.rs      consuming typed builders and value extraction
 ├── confirm.rs      Dialoguer-compatible boolean confirmation builder
+├── layout.rs       shared prompt metadata and contextual layout configuration
 ├── state.rs        option identity, filtering, navigation and constraints
 ├── keyboard.rs     key-to-action mapping
 ├── search.rs       substring and Frizbee match positions for highlighting

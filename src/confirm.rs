@@ -1,5 +1,7 @@
 use crate::{
-    CounterPosition, Error, Result, SearchMode, interaction,
+    CounterPosition, Error, PromptLayout, Result, SearchMode, interaction,
+    layout::PromptMetadata,
+    render::RenderContext,
     state::{Confirmation, Item, State},
     theme::DEFAULT_THEME,
 };
@@ -21,7 +23,8 @@ use dialoguer::theme::Theme;
 /// ```
 #[derive(Clone)]
 pub struct Confirm<'a> {
-    prompt: String,
+    prompt: PromptMetadata,
+    layout: PromptLayout,
     theme: &'a dyn Theme,
     default: Option<bool>,
     report: bool,
@@ -46,7 +49,8 @@ impl<'a> Confirm<'a> {
     /// Construct a confirmation using Dialoguer's existing confirmation theme hooks.
     pub fn with_theme(theme: &'a dyn Theme) -> Self {
         Self {
-            prompt: String::new(),
+            prompt: PromptMetadata::default(),
+            layout: PromptLayout::default(),
             theme,
             default: None,
             report: true,
@@ -56,7 +60,17 @@ impl<'a> Confirm<'a> {
     }
     /// Set the question displayed beside the buttons.
     pub fn with_prompt(mut self, prompt: impl Into<String>) -> Self {
-        self.prompt = prompt.into();
+        self.prompt.question = prompt.into();
+        self
+    }
+    /// Add prompt-level help, dimmed inline by default and omitted from accepted summaries.
+    pub fn with_help(mut self, help: impl Into<String>) -> Self {
+        self.prompt.help = Some(help.into());
+        self
+    }
+    /// Configure prompt context and keyboard hints without changing confirmation behavior.
+    pub fn layout(mut self, layout: PromptLayout) -> Self {
+        self.layout = layout;
         self
     }
     /// Set the answer accepted by Enter before navigating or pressing Y/N.
@@ -130,14 +144,13 @@ impl<'a> Confirm<'a> {
     fn run(self, term: &Term, allow_cancel: bool) -> Result<Option<bool>> {
         let items = choices();
         let mut state = self.state(allow_cancel, &items);
-        if !interaction::run(
-            term,
-            &items,
-            &mut state,
-            &self.prompt,
-            self.theme,
-            CounterPosition::None,
-        )? {
+        let context = RenderContext {
+            prompt: &self.prompt,
+            layout: &self.layout,
+            theme: self.theme,
+            counter: CounterPosition::None,
+        };
+        if !interaction::run(term, &items, &mut state, &context)? {
             return Ok(None);
         }
         Ok(state.active.map(|index| items[index].value))

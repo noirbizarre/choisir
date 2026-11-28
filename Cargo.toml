@@ -61,6 +61,8 @@ miette = "7"
 
 dialoguer = { version = "0.12", default-features = false }
 console = "0.16"
+# Grapheme boundaries keep wrapped help from splitting combining marks and emoji.
+unicode-segmentation = "1.13"
 frizbee = { version = "0.13", optional = true }
 
 [features]

@@ -1,5 +1,7 @@
 use crate::{
-    CounterPosition, Error, Result, SearchMode, interaction,
+    CounterPosition, Error, PromptLayout, Result, SearchMode, interaction,
+    layout::PromptMetadata,
+    render::RenderContext,
     state::{Item, State, validate, validate_shortcuts},
     theme::DEFAULT_THEME,
 };
@@ -8,7 +10,8 @@ use dialoguer::theme::Theme;
 
 struct Options<'a, T> {
     items: Vec<Item<T>>,
-    prompt: String,
+    prompt: PromptMetadata,
+    layout: PromptLayout,
     theme: &'a dyn Theme,
     search: SearchMode,
     default: usize,
@@ -24,7 +27,8 @@ impl<T> Default for Options<'_, T> {
     fn default() -> Self {
         Self {
             items: Vec::new(),
-            prompt: String::new(),
+            prompt: PromptMetadata::default(),
+            layout: PromptLayout::default(),
             theme: &DEFAULT_THEME,
             search: SearchMode::Disabled,
             default: 0,
@@ -80,7 +84,18 @@ macro_rules! shared {
             }
             /// Set the prompt displayed above the options.
             pub fn with_prompt(mut self, prompt: impl Into<String>) -> Self {
-                self.options.prompt = prompt.into();
+                self.options.prompt.question = prompt.into();
+                self
+            }
+            /// Add prompt-level help, dimmed inline by default. Not searched or repeated in the answer.
+            /// Empty or sanitized-whitespace-only help creates no separator or additional row.
+            pub fn with_help(mut self, help: impl Into<String>) -> Self {
+                self.options.prompt.help = Some(help.into());
+                self
+            }
+            /// Configure contextual placement, styling, wrapping and keyboard hints.
+            pub fn layout(mut self, layout: PromptLayout) -> Self {
+                self.options.layout = layout;
                 self
             }
             /// Reuse any Dialoguer theme.
@@ -173,7 +188,13 @@ macro_rules! shared {
                 );
                 state.inline = o.inline;
                 state.shortcuts = o.shortcuts;
-                if !interaction::run(term, &o.items, &mut state, &o.prompt, o.theme, o.counter)? {
+                let context = RenderContext {
+                    prompt: &o.prompt,
+                    layout: &o.layout,
+                    theme: o.theme,
+                    counter: o.counter,
+                };
+                if !interaction::run(term, &o.items, &mut state, &context)? {
                     return Ok(None);
                 }
                 Ok(Some(Self::extract(o.items, &state)))
