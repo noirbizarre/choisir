@@ -12,6 +12,7 @@ use crate::{
 use dialoguer::theme::Theme;
 
 pub(crate) struct RenderContext<'a> {
+    pub report: bool,
     pub prompt: &'a PromptMetadata,
     pub layout: &'a PromptLayout,
     pub theme: &'a dyn Theme,
@@ -296,6 +297,7 @@ pub(crate) fn frame<T>(
         items,
         state,
         &RenderContext {
+            report: true,
             prompt: &metadata,
             layout: &layout,
             theme,
@@ -557,6 +559,7 @@ mod tests {
             items,
             state,
             &super::RenderContext {
+                report: true,
                 prompt: &crate::layout::PromptMetadata::default(),
                 layout,
                 theme,

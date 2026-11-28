@@ -28,6 +28,7 @@ struct Options<'a, T> {
     vim_navigation: bool,
     page_navigation: bool,
     search_fields: SearchFields,
+    report: bool,
 }
 
 impl<T> Default for Options<'_, T> {
@@ -49,6 +50,7 @@ impl<T> Default for Options<'_, T> {
             vim_navigation: false,
             page_navigation: false,
             search_fields: SearchFields::Label,
+            report: true,
         }
     }
 }
@@ -223,6 +225,13 @@ macro_rules! shared {
                 self.options.page_navigation = enabled;
                 self
             }
+            /// Report the accepted answer after cleanup (default: true).
+            /// False still clears the full frame and returns the same values, but never
+            /// formats or writes an accepted summary. Cancellation behavior is unchanged.
+            pub fn report(mut self, report: bool) -> Self {
+                self.options.report = report;
+                self
+            }
             /// Interact on stderr. Cancellation returns Error::Cancelled.
             ///
             /// # Errors
@@ -252,6 +261,7 @@ macro_rules! shared {
                 let mut o = self.options;
                 let mut state = o.state($multiple)?;
                 let context = RenderContext {
+                    report: o.report,
                     prompt: &o.prompt,
                     layout: &o.layout,
                     theme: o.theme,
@@ -386,6 +396,133 @@ mod tests {
     struct Token(u32);
 
     #[test]
+    fn reporting_policy_does_not_change_owned_values_or_filtered_multi_result_order() {
+        for setting in [None, Some(true), Some(false)] {
+            let mut single = Select::new()
+                .with_prompt("Picked")
+                .item(Token(7), "Seven")
+                .item(Token(9), "Nine")
+                .default(1);
+            if let Some(report) = setting {
+                single = single.report(report);
+            }
+            let mut o = single.options;
+            assert_eq!(o.report, setting.unwrap_or(true));
+            let mut state = o.state(false).unwrap();
+            assert!(state.confirmation.is_none());
+            let context = RenderContext {
+                report: o.report,
+                prompt: &o.prompt,
+                layout: &o.layout,
+                theme: o.theme,
+                counter: o.counter,
+            };
+            let height = std::cell::Cell::new(0);
+            let accepted = interaction::drive(
+                &o.items,
+                &mut state,
+                || Ok(Key::Enter),
+                |state| {
+                    height.set(
+                        crate::render::frame_configured(&o.items, state, &context, 24, 90)?.len(),
+                    );
+                    Ok(())
+                },
+            );
+            let mut previous = height.get();
+            let mut summaries = Vec::new();
+            assert!(
+                interaction::finish(
+                    &o.items,
+                    &state,
+                    &context,
+                    &mut previous,
+                    accepted,
+                    |rows| {
+                        assert_eq!(rows, height.get());
+                        Ok(())
+                    },
+                    |text| {
+                        summaries.push(text.to_owned());
+                        Ok(())
+                    }
+                )
+                .unwrap()
+            );
+            assert_eq!(previous, 0);
+            assert_eq!(summaries.len(), usize::from(o.report));
+            assert_eq!(Select::extract(o.items, &state).0, 9);
+
+            let mut multiple = MultiSelect::new()
+                .with_prompt("Picked")
+                .item_with_description(Token(7), "Same", "First")
+                .item_with_description(Token(9), "Beta", "Second")
+                .item_with_description(Token(11), "Same", "Third")
+                .defaults(&[2, 0])
+                .min(1)
+                .search(SearchMode::Typeahead);
+            if let Some(report) = setting {
+                multiple = multiple.report(report);
+            }
+            let mut o = multiple.options;
+            assert_eq!(o.report, setting.unwrap_or(true));
+            let mut state = o.state(true).unwrap();
+            assert!(state.confirmation.is_none());
+            let context = RenderContext {
+                report: o.report,
+                prompt: &o.prompt,
+                layout: &o.layout,
+                theme: o.theme,
+                counter: o.counter,
+            };
+            let mut keys = [Key::Char('b'), Key::Char(' '), Key::Escape, Key::Enter].into_iter();
+            let accepted = interaction::drive(
+                &o.items,
+                &mut state,
+                || Ok(keys.next().unwrap()),
+                |state| {
+                    if state.query == "b" {
+                        assert!(state.selected[0] && state.selected[2]);
+                    }
+                    height.set(
+                        crate::render::frame_configured(&o.items, state, &context, 24, 90)?.len(),
+                    );
+                    Ok(())
+                },
+            );
+            let mut previous = height.get();
+            summaries.clear();
+            assert!(
+                interaction::finish(
+                    &o.items,
+                    &state,
+                    &context,
+                    &mut previous,
+                    accepted,
+                    |rows| {
+                        assert_eq!(rows, height.get());
+                        Ok(())
+                    },
+                    |text| {
+                        summaries.push(text.to_owned());
+                        Ok(())
+                    }
+                )
+                .unwrap()
+            );
+            assert_eq!(previous, 0);
+            assert_eq!(summaries.len(), usize::from(o.report));
+            assert_eq!(
+                MultiSelect::extract(o.items, &state)
+                    .into_iter()
+                    .map(|value| value.0)
+                    .collect::<Vec<_>>(),
+                [7, 9, 11]
+            );
+        }
+    }
+
+    #[test]
     fn item_shortcuts_follow_conditionally_omitted_and_reordered_owned_definitions() {
         for writable in [false, true] {
             for reversed in [false, true] {
@@ -422,6 +559,7 @@ mod tests {
                         }
                     );
                     let context = RenderContext {
+                        report: o.report,
                         prompt: &o.prompt,
                         layout: &o.layout,
                         theme: o.theme,
@@ -505,6 +643,7 @@ mod tests {
         }
         let mut state = o.state(true).unwrap();
         let context = RenderContext {
+            report: o.report,
             prompt: &o.prompt,
             layout: &o.layout,
             theme: o.theme,
@@ -620,6 +759,7 @@ mod tests {
             .options;
         let mut state = State::new(&o.items, o.search, false, 0, 2, o.default);
         let context = RenderContext {
+            report: o.report,
             prompt: &o.prompt,
             layout: &o.layout,
             theme: o.theme,
@@ -682,6 +822,7 @@ mod tests {
                         assert_eq!(state.visible, [1]);
                         assert!(state.selected[0] && state.selected[2]);
                         let context = RenderContext {
+                            report: o.report,
                             prompt: &o.prompt,
                             layout: &o.layout,
                             theme: o.theme,

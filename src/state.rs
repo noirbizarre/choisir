@@ -78,7 +78,6 @@ pub(crate) struct Confirmation {
     pub allow_cancel: bool,
     pub wait_for_newline: bool,
     pub show_default: bool,
-    pub report: bool,
     pub interacted: bool,
 }
 

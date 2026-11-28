@@ -44,6 +44,9 @@
 //! keyboard hints and optional constraint guidance. Summaries contain only the
 //! question and accepted values. [`HeadingOverflow`] controls wrapping, while
 //! [`PromptLayout::legacy`] provides above-question help and truncating headings.
+//! All widgets report accepted answers by default. [`Select::report`] and [`MultiSelect::report`]
+//! can disable that output, matching Confirm/Input: the complete frame is still cleared,
+//! and disabled accepted-summary theme hooks are never invoked.
 //! Structured option descriptions use [`DescriptionPosition`] in the same layout:
 //! Below by default, or Inline with label-first ellipsis. Descriptions are dimmed,
 //! excluded from search by default and always omitted from accepted summaries.

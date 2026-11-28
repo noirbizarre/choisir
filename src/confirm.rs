@@ -136,7 +136,6 @@ impl<'a> Confirm<'a> {
             allow_cancel,
             wait_for_newline: self.wait_for_newline,
             show_default: self.show_default,
-            report: self.report,
             interacted: false,
         });
         state
@@ -146,6 +145,7 @@ impl<'a> Confirm<'a> {
         let items = choices();
         let mut state = self.state(allow_cancel, &items);
         let context = RenderContext {
+            report: self.report,
             prompt: &self.prompt,
             layout: &self.layout,
             theme: self.theme,
@@ -334,7 +334,7 @@ mod tests {
         .unwrap();
         assert_eq!(frame[0], "Question custom buttons");
         assert_eq!(theme.active.get(), None);
-        assert!(!state.confirmation.as_ref().unwrap().report);
+        assert!(!confirm.report);
         state.apply(Action::Move(1), &items);
         render::frame(
             &items,
@@ -383,6 +383,7 @@ mod tests {
                         ..Default::default()
                     };
                     let context = render::RenderContext {
+                        report: true,
                         prompt: &prompt,
                         layout: &layout,
                         theme: &theme,

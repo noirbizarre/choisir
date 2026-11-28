@@ -26,6 +26,35 @@ impl Theme for CustomTheme {}
 struct OwnedValue;
 
 #[test]
+fn selection_reporting_builders_preserve_unconstrained_values_and_all_interaction_signatures() {
+    type OptionalMany = choisir::Result<Option<Vec<OwnedValue>>>;
+    let _ = Select::new()
+        .item(OwnedValue, "Owned")
+        .report(false)
+        .report(true);
+    let _ = MultiSelect::new()
+        .item(OwnedValue, "Owned")
+        .report(false)
+        .report(true);
+    let _: fn(Select<'static, OwnedValue>) -> choisir::Result<OwnedValue> = Select::interact;
+    let _: fn(Select<'static, OwnedValue>) -> choisir::Result<Option<OwnedValue>> =
+        Select::interact_opt;
+    let _: fn(Select<'static, OwnedValue>, &console::Term) -> choisir::Result<OwnedValue> =
+        Select::interact_on;
+    let _: fn(Select<'static, OwnedValue>, &console::Term) -> choisir::Result<Option<OwnedValue>> =
+        Select::interact_on_opt;
+    let _: fn(MultiSelect<'static, OwnedValue>) -> choisir::Result<Vec<OwnedValue>> =
+        MultiSelect::interact;
+    let _: fn(MultiSelect<'static, OwnedValue>) -> OptionalMany = MultiSelect::interact_opt;
+    let _: fn(
+        MultiSelect<'static, OwnedValue>,
+        &console::Term,
+    ) -> choisir::Result<Vec<OwnedValue>> = MultiSelect::interact_on;
+    let _: fn(MultiSelect<'static, OwnedValue>, &console::Term) -> OptionalMany =
+        MultiSelect::interact_on_opt;
+}
+
+#[test]
 fn advanced_selection_builders_keep_owned_values_unconstrained_and_features_independent() {
     use choisir::{SearchFields, SelectItem};
     let _ = Select::new()

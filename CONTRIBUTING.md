@@ -326,7 +326,7 @@ mise run demo constraints     # Build examples, validate tapes and regenerate on
 
 Demo names are `select`, `select-fuzzy`, `multi-select`, `constraints`, `minimal-theme`, `dialoguer-prompts`, `inline-confirm`,
 `prompt-layouts`, `layout-constraints`, `description-layouts`, `described-multi-select`, `input-ghost`,
-`input-validation`, `input-layouts`, `input-constraints`, `item-shortcuts` and `advanced-selection`.
+`input-validation`, `input-layouts`, `input-constraints`, `item-shortcuts`, `advanced-selection` and `selection-reporting`.
 Both recording tasks build all examples
 with all features enabled before recording. Use `mise run examples:build` to build examples on their own, and
 `mise run example <name>` to run any example interactively; `mise run example --help` lists the available names.

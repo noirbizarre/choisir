@@ -84,7 +84,7 @@ pub(crate) fn run<T>(
     Ok(accepted)
 }
 
-fn finish<T>(
+pub(crate) fn finish<T>(
     items: &[Item<T>],
     state: &State,
     context: &RenderContext<'_>,
@@ -97,12 +97,7 @@ fn finish<T>(
     let cleanup = clear_frame(previous, clear);
     let accepted = result?;
     cleanup?;
-    if accepted
-        && state
-            .confirmation
-            .as_ref()
-            .is_none_or(|confirmation| confirmation.report)
-    {
+    if accepted && context.report {
         write(&render::summary(
             items,
             state,
@@ -184,6 +179,7 @@ mod tests {
                 ..Default::default()
             };
             let context = RenderContext {
+                report: true,
                 prompt: &metadata,
                 layout: &layout,
                 theme: &SimpleTheme,
@@ -274,39 +270,167 @@ mod tests {
     }
 
     #[test]
-    fn redraws_clear_every_old_heading_row_on_resize_validation_acceptance_and_cancellation() {
-        for accept in [false, true] {
-            let items = items();
-            let mut state = State::new(&items, SearchMode::Disabled, true, 1, 2, 0);
-            let metadata = PromptMetadata { question: "Package".into(), help: Some("Choose at least one package from the list; selections stay stable while filtering.".into()) };
-            let layout = PromptLayout::default();
-            let context = RenderContext {
-                prompt: &metadata,
-                layout: &layout,
-                theme: &SimpleTheme,
-                counter: CounterPosition::None,
-            };
-            let events = RefCell::new(Vec::new());
-            let mut heights = Vec::new();
-            let mut previous = 0;
-            let mut sizes = [(24, 80), (12, 28), (24, 100)].into_iter();
-            let mut keys = [
-                Key::Enter,
-                Key::Char(' '),
-                if accept { Key::Enter } else { Key::Escape },
-            ]
-            .into_iter();
-            let result = drive(
-                &items,
-                &mut state,
-                || Ok(keys.next().unwrap()),
-                |state| {
-                    let (rows, cols) = sizes.next().unwrap();
-                    let frame = render::frame_configured(&items, state, &context, rows, cols)?;
-                    heights.push(frame.len());
-                    redraw(
+    fn reporting_disabled_skips_failing_summary_hooks_but_always_clears_the_frame() {
+        use std::fmt;
+        struct BrokenSummaries {
+            single: Cell<usize>,
+            multiple: Cell<usize>,
+        }
+        impl dialoguer::theme::Theme for BrokenSummaries {
+            fn format_select_prompt_selection(
+                &self,
+                _: &mut dyn fmt::Write,
+                _: &str,
+                _: &str,
+            ) -> fmt::Result {
+                self.single.set(self.single.get() + 1);
+                Err(fmt::Error)
+            }
+            fn format_multi_select_prompt_selection(
+                &self,
+                _: &mut dyn fmt::Write,
+                _: &str,
+                _: &[&str],
+            ) -> fmt::Result {
+                self.multiple.set(self.multiple.get() + 1);
+                Err(fmt::Error)
+            }
+        }
+        for multiple in [false, true] {
+            for report in [false, true] {
+                for accepted in [false, true] {
+                    let items = items();
+                    let mut state =
+                        State::new(&items, SearchMode::Disabled, multiple, 0, items.len(), 0);
+                    state.selected[0] = true;
+                    assert!(state.confirmation.is_none());
+                    let metadata = PromptMetadata {
+                        question: "Question".into(),
+                        help: Some("Full contextual frame".into()),
+                    };
+                    let layout = PromptLayout::default();
+                    let theme = BrokenSummaries {
+                        single: Cell::new(0),
+                        multiple: Cell::new(0),
+                    };
+                    let context = RenderContext {
+                        report,
+                        prompt: &metadata,
+                        layout: &layout,
+                        theme: &theme,
+                        counter: CounterPosition::Footer,
+                    };
+                    let mut previous = render::frame_configured(&items, &state, &context, 24, 40)
+                        .unwrap()
+                        .len();
+                    let height = previous;
+                    let cleared = Cell::new(false);
+                    let result = finish(
+                        &items,
+                        &state,
+                        &context,
                         &mut previous,
-                        &frame,
+                        Ok(accepted),
+                        |rows| {
+                            assert_eq!(rows, height);
+                            assert_eq!(theme.single.get() + theme.multiple.get(), 0);
+                            cleared.set(true);
+                            Ok(())
+                        },
+                        |_| {
+                            panic!(
+                                "neither a skipped nor failing formatter may reach summary writing"
+                            )
+                        },
+                    );
+                    assert!(cleared.get());
+                    assert_eq!(previous, 0);
+                    if accepted && report {
+                        assert!(matches!(result, Err(Error::Theme(_))));
+                    } else {
+                        assert_eq!(result.unwrap(), accepted);
+                    }
+                    assert_eq!(
+                        theme.single.get(),
+                        usize::from(accepted && report && !multiple)
+                    );
+                    assert_eq!(
+                        theme.multiple.get(),
+                        usize::from(accepted && report && multiple)
+                    );
+
+                    previous = height;
+                    let error = finish(
+                        &items,
+                        &state,
+                        &context,
+                        &mut previous,
+                        Ok(accepted),
+                        |_| Err(std::io::Error::other("clear failed").into()),
+                        |_| panic!("cleanup failure must stop reporting"),
+                    )
+                    .unwrap_err();
+                    assert!(error.to_string().contains("clear failed"));
+                    assert_eq!(previous, height);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn redraws_clear_every_old_heading_row_on_resize_validation_acceptance_and_cancellation() {
+        for report in [false, true] {
+            for accept in [false, true] {
+                let items = items();
+                let mut state = State::new(&items, SearchMode::Disabled, true, 1, 2, 0);
+                let metadata = PromptMetadata { question: "Package".into(), help: Some("Choose at least one package from the list; selections stay stable while filtering.".into()) };
+                let layout = PromptLayout::default();
+                let context = RenderContext {
+                    report,
+                    prompt: &metadata,
+                    layout: &layout,
+                    theme: &SimpleTheme,
+                    counter: CounterPosition::None,
+                };
+                let events = RefCell::new(Vec::new());
+                let mut heights = Vec::new();
+                let mut previous = 0;
+                let mut sizes = [(24, 80), (12, 28), (24, 100)].into_iter();
+                let mut keys = [
+                    Key::Enter,
+                    Key::Char(' '),
+                    if accept { Key::Enter } else { Key::Escape },
+                ]
+                .into_iter();
+                let result = drive(
+                    &items,
+                    &mut state,
+                    || Ok(keys.next().unwrap()),
+                    |state| {
+                        let (rows, cols) = sizes.next().unwrap();
+                        let frame = render::frame_configured(&items, state, &context, rows, cols)?;
+                        heights.push(frame.len());
+                        redraw(
+                            &mut previous,
+                            &frame,
+                            |rows| {
+                                events.borrow_mut().push(Event::Clear(rows));
+                                Ok(())
+                            },
+                            |text| {
+                                events.borrow_mut().push(Event::Write(text.into()));
+                                Ok(())
+                            },
+                        )
+                    },
+                );
+                assert_eq!(
+                    finish(
+                        &items,
+                        &state,
+                        &context,
+                        &mut previous,
+                        result,
                         |rows| {
                             events.borrow_mut().push(Event::Clear(rows));
                             Ok(())
@@ -314,50 +438,33 @@ mod tests {
                         |text| {
                             events.borrow_mut().push(Event::Write(text.into()));
                             Ok(())
-                        },
+                        }
                     )
-                },
-            );
-            assert_eq!(
-                finish(
-                    &items,
-                    &state,
-                    &context,
-                    &mut previous,
-                    result,
-                    |rows| {
-                        events.borrow_mut().push(Event::Clear(rows));
-                        Ok(())
-                    },
-                    |text| {
-                        events.borrow_mut().push(Event::Write(text.into()));
-                        Ok(())
-                    }
-                )
-                .unwrap(),
-                accept
-            );
-            assert_eq!(previous, 0);
-            assert!(heights.windows(2).any(|pair| pair[0] != pair[1]));
-            let events = events.into_inner();
-            let cleared: Vec<_> = events
-                .iter()
-                .filter_map(|event| {
-                    if let Event::Clear(rows) = event {
-                        Some(*rows)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            assert_eq!(
-                cleared,
-                std::iter::once(0).chain(heights).collect::<Vec<_>>()
-            );
-            if accept {
-                assert_eq!(events.last(), Some(&Event::Write("Package: Alpha".into())));
-            } else {
-                assert!(matches!(events.last(), Some(Event::Clear(_))));
+                    .unwrap(),
+                    accept
+                );
+                assert_eq!(previous, 0);
+                assert!(heights.windows(2).any(|pair| pair[0] != pair[1]));
+                let events = events.into_inner();
+                let cleared: Vec<_> = events
+                    .iter()
+                    .filter_map(|event| {
+                        if let Event::Clear(rows) = event {
+                            Some(*rows)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                assert_eq!(
+                    cleared,
+                    std::iter::once(0).chain(heights).collect::<Vec<_>>()
+                );
+                if accept && report {
+                    assert_eq!(events.last(), Some(&Event::Write("Package: Alpha".into())));
+                } else {
+                    assert!(matches!(events.last(), Some(Event::Clear(_))));
+                }
             }
         }
     }
@@ -376,7 +483,6 @@ mod tests {
                         allow_cancel: true,
                         wait_for_newline: true,
                         show_default: false,
-                        report,
                         interacted: false,
                     });
                     let metadata = PromptMetadata {
@@ -389,6 +495,7 @@ mod tests {
                         ..Default::default()
                     };
                     let context = RenderContext {
+                        report,
                         prompt: &metadata,
                         layout: &layout,
                         theme: &crate::theme::MinimalTheme::new(),
@@ -483,7 +590,6 @@ mod tests {
             allow_cancel: true,
             wait_for_newline: false,
             show_default: true,
-            report: false,
             interacted: false,
         });
         let metadata = PromptMetadata {
@@ -495,6 +601,7 @@ mod tests {
             ..Default::default()
         };
         let context = RenderContext {
+            report: false,
             prompt: &metadata,
             layout: &layout,
             theme: &SimpleTheme,
@@ -524,29 +631,32 @@ mod tests {
 
     #[test]
     fn cleanup_failures_do_not_replace_the_original_interaction_error() {
-        let items = items();
-        let state = State::new(&items, SearchMode::Disabled, false, 0, 4, 0);
-        let metadata = PromptMetadata::default();
-        let layout = PromptLayout::default();
-        let context = RenderContext {
-            prompt: &metadata,
-            layout: &layout,
-            theme: &SimpleTheme,
-            counter: CounterPosition::None,
-        };
-        let mut previous = 3;
-        let error = finish(
-            &items,
-            &state,
-            &context,
-            &mut previous,
-            Err(std::io::Error::other("read failed").into()),
-            |_| Err(std::io::Error::other("clear failed").into()),
-            |_| panic!("failed interaction must not report an answer"),
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains("read failed"));
-        assert_eq!(previous, 3);
+        for report in [false, true] {
+            let items = items();
+            let state = State::new(&items, SearchMode::Disabled, false, 0, 4, 0);
+            let metadata = PromptMetadata::default();
+            let layout = PromptLayout::default();
+            let context = RenderContext {
+                report,
+                prompt: &metadata,
+                layout: &layout,
+                theme: &SimpleTheme,
+                counter: CounterPosition::None,
+            };
+            let mut previous = 3;
+            let error = finish(
+                &items,
+                &state,
+                &context,
+                &mut previous,
+                Err(std::io::Error::other("read failed").into()),
+                |_| Err(std::io::Error::other("clear failed").into()),
+                |_| panic!("failed interaction must not report an answer"),
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("read failed"));
+            assert_eq!(previous, 3);
+        }
     }
 
     #[test]
@@ -581,7 +691,6 @@ mod tests {
                     allow_cancel: true,
                     wait_for_newline: false,
                     show_default: true,
-                    report: true,
                     interacted: false,
                 });
             }
@@ -602,6 +711,7 @@ mod tests {
                 };
                 let theme = crate::theme::MinimalTheme::new();
                 let context = RenderContext {
+                    report: true,
                     prompt: &metadata,
                     layout: &layout,
                     theme: &theme,
@@ -641,97 +751,100 @@ mod tests {
     #[test]
     fn description_rows_share_resize_and_session_cleanup_with_prompt_context() {
         use crate::DescriptionPosition;
-        for position in [DescriptionPosition::Below, DescriptionPosition::Inline] {
-            for accept in [false, true] {
-                let mut items = items();
-                for item in &mut items {
-                    item.description = Some(format!("Details for option {}", item.value));
-                }
-                let mut state = State::new(&items, SearchMode::Disabled, false, 0, 4, 0);
-                state.active = Some(3);
-                let metadata = PromptMetadata {
-                    question: "Options".into(),
-                    help: Some(
-                        "Context explaining the choice while the terminal changes size".into(),
-                    ),
-                };
-                let layout = PromptLayout {
-                    help_position: ContextPosition::Footer,
-                    description_position: position,
-                    ..Default::default()
-                };
-                let context = RenderContext {
-                    prompt: &metadata,
-                    layout: &layout,
-                    theme: &SimpleTheme,
-                    counter: CounterPosition::None,
-                };
-                let events = RefCell::new(Vec::new());
-                let mut heights = Vec::new();
-                let mut previous = 0;
-                for (rows, cols) in [(24, 28), (24, 80), (7, 35)] {
-                    let frame =
-                        render::frame_configured(&items, &state, &context, rows, cols).unwrap();
-                    assert!(
-                        frame
-                            .iter()
-                            .any(|row| console::strip_ansi_codes(row).contains("Delta"))
+        for report in [false, true] {
+            for position in [DescriptionPosition::Below, DescriptionPosition::Inline] {
+                for accept in [false, true] {
+                    let mut items = items();
+                    for item in &mut items {
+                        item.description = Some(format!("Details for option {}", item.value));
+                    }
+                    let mut state = State::new(&items, SearchMode::Disabled, false, 0, 4, 0);
+                    state.active = Some(3);
+                    let metadata = PromptMetadata {
+                        question: "Options".into(),
+                        help: Some(
+                            "Context explaining the choice while the terminal changes size".into(),
+                        ),
+                    };
+                    let layout = PromptLayout {
+                        help_position: ContextPosition::Footer,
+                        description_position: position,
+                        ..Default::default()
+                    };
+                    let context = RenderContext {
+                        report,
+                        prompt: &metadata,
+                        layout: &layout,
+                        theme: &SimpleTheme,
+                        counter: CounterPosition::None,
+                    };
+                    let events = RefCell::new(Vec::new());
+                    let mut heights = Vec::new();
+                    let mut previous = 0;
+                    for (rows, cols) in [(24, 28), (24, 80), (7, 35)] {
+                        let frame =
+                            render::frame_configured(&items, &state, &context, rows, cols).unwrap();
+                        assert!(
+                            frame
+                                .iter()
+                                .any(|row| console::strip_ansi_codes(row).contains("Delta"))
+                        );
+                        heights.push(frame.len());
+                        redraw(
+                            &mut previous,
+                            &frame,
+                            |rows| {
+                                events.borrow_mut().push(Event::Clear(rows));
+                                Ok(())
+                            },
+                            |text| {
+                                events.borrow_mut().push(Event::Write(text.into()));
+                                Ok(())
+                            },
+                        )
+                        .unwrap();
+                    }
+                    assert_eq!(
+                        finish(
+                            &items,
+                            &state,
+                            &context,
+                            &mut previous,
+                            Ok(accept),
+                            |rows| {
+                                events.borrow_mut().push(Event::Clear(rows));
+                                Ok(())
+                            },
+                            |text| {
+                                events.borrow_mut().push(Event::Write(text.into()));
+                                Ok(())
+                            }
+                        )
+                        .unwrap(),
+                        accept
                     );
-                    heights.push(frame.len());
-                    redraw(
-                        &mut previous,
-                        &frame,
-                        |rows| {
-                            events.borrow_mut().push(Event::Clear(rows));
-                            Ok(())
-                        },
-                        |text| {
-                            events.borrow_mut().push(Event::Write(text.into()));
-                            Ok(())
-                        },
-                    )
-                    .unwrap();
-                }
-                assert_eq!(
-                    finish(
-                        &items,
-                        &state,
-                        &context,
-                        &mut previous,
-                        Ok(accept),
-                        |rows| {
-                            events.borrow_mut().push(Event::Clear(rows));
-                            Ok(())
-                        },
-                        |text| {
-                            events.borrow_mut().push(Event::Write(text.into()));
-                            Ok(())
-                        }
-                    )
-                    .unwrap(),
-                    accept
-                );
-                assert_eq!(previous, 0);
-                assert!(heights.windows(2).any(|pair| pair[0] != pair[1]));
-                let events = events.into_inner();
-                let clears: Vec<_> = events
-                    .iter()
-                    .filter_map(|event| {
-                        if let Event::Clear(rows) = event {
-                            Some(*rows)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
-                assert_eq!(
-                    clears,
-                    std::iter::once(0).chain(heights).collect::<Vec<_>>()
-                );
-                if accept {
-                    assert_eq!(events.last(), Some(&Event::Write("Options: Delta".into())));
-                } else {
-                    assert!(matches!(events.last(), Some(Event::Clear(_))));
+                    assert_eq!(previous, 0);
+                    assert!(heights.windows(2).any(|pair| pair[0] != pair[1]));
+                    let events = events.into_inner();
+                    let clears: Vec<_> = events
+                        .iter()
+                        .filter_map(|event| {
+                            if let Event::Clear(rows) = event {
+                                Some(*rows)
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    assert_eq!(
+                        clears,
+                        std::iter::once(0).chain(heights).collect::<Vec<_>>()
+                    );
+                    if accept && report {
+                        assert_eq!(events.last(), Some(&Event::Write("Options: Delta".into())));
+                    } else {
+                        assert!(matches!(events.last(), Some(Event::Clear(_))));
+                    }
                 }
             }
         }

@@ -196,6 +196,28 @@ Run `mise run example multi_select_constraints`.
 
 ![Selection constraints](docs/assets/constraints.gif)
 
+### Accepted-answer reporting
+
+All four widgets report accepted answers by default. Use `.report(false)` on Select or MultiSelect to clear
+the complete interactive frame and return the same owned values **without formatting or printing a summary**:
+
+```rust
+use choisir::{MultiSelect, Select};
+
+let repository = Select::new().items([("work", "Work"), ("personal", "Personal")]).report(false);
+let checks = MultiSelect::new().items([("fmt", "Formatting"), ("lint", "Lint")]).report(false);
+```
+
+The setting applies to stderr and explicit-terminal interactions, including optional variants. Validation,
+cancellation, selection order, terminal cleanup and cursor restoration are unchanged. A disabled summary's
+custom Theme hook is never invoked, so its formatting errors cannot fail an accepted selection.
+`.report(true)` restores the default; application output remains under your control.
+
+Run `mise run example selection_reporting` for two silent selections followed by application-owned output.
+Its custom theme deliberately rejects summary formatting, demonstrating that disabled hooks are skipped.
+
+![Silent selection reporting, validation retries and application-owned output](docs/assets/selection-reporting.gif)
+
 ### Option descriptions
 
 `item_with_description` keeps explanatory text separate from the label and typed value for both widgets.

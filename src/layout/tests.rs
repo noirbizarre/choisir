@@ -50,6 +50,7 @@ fn frame(
         &items(),
         state,
         &RenderContext {
+            report: true,
             prompt: metadata,
             layout,
             theme,
@@ -474,7 +475,6 @@ fn custom_widget_specific_theme_hooks_still_own_the_heading_and_suffix() {
         allow_cancel: true,
         wait_for_newline: false,
         show_default: true,
-        report: true,
         interacted: false,
     });
     let rows = plain(&frame(
@@ -533,7 +533,6 @@ fn confirmation_help_uses_the_same_metadata_without_decomposing_theme_buttons() 
         allow_cancel: true,
         wait_for_newline: false,
         show_default: true,
-        report: true,
         interacted: false,
     });
     for place in [
@@ -578,7 +577,6 @@ fn below_confirmation_controls_follow_the_heading_and_below_context_with_or_with
         allow_cancel: true,
         wait_for_newline: false,
         show_default: true,
-        report: true,
         interacted: false,
     });
     for help in [None, Some("Choose carefully"), Some("  ")] {
@@ -660,7 +658,6 @@ fn below_confirmation_preserves_multiline_custom_hooks_and_standard_dialoguer_th
         allow_cancel: true,
         wait_for_newline: false,
         show_default: true,
-        report: true,
         interacted: false,
     });
     let layout = PromptLayout {
@@ -752,7 +749,6 @@ fn tiny_confirmation_frames_retain_a_button_instead_of_optional_context() {
         allow_cancel: true,
         wait_for_newline: false,
         show_default: true,
-        report: true,
         interacted: false,
     });
     for place in [
