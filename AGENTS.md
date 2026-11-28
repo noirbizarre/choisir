@@ -4,8 +4,9 @@ Notes for anyone — human or otherwise — changing this repository.
 
 ## What this project is
 
-Typed selections and filled-button Confirm prompts that complement Dialoguer. Dialoguer owns Input, Password and
-the Theme trait; console owns terminal primitives. Confirm deliberately extends Dialoguer's API with arrows.
+Typed Input, selections and filled-button Confirm prompts that complement Dialoguer. Dialoguer owns Password and
+the Theme trait; console owns terminal primitives. Input owns a bounded single-line editor and ghost defaults.
+Confirm deliberately extends Dialoguer's API with arrows.
 Keep selection state independent of filtering and rendering, and
 keep Frizbee behind the optional `fuzzy` feature. This is not a general-purpose terminal UI framework.
 
@@ -23,6 +24,10 @@ checks is a comment, and it will be violated.
    `src/layout/tests.rs` and session transcript tests in `src/interaction.rs`.
 7. **Descriptions retain option identity, stay independent of label styling and do not affect search/summaries** —
    enforced by `src/layout/description_tests.rs` and widget extraction tests.
+8. **Input ghosts stay outside the draft, defaults retain their typed value and editing preserves graphemes** —
+   enforced by `src/input/tests.rs` and `tests/public_api.rs`.
+9. **Input cleanup includes rows after the cursor and restores cursor visibility on errors/unwinding** —
+   enforced by the operation-based session tests in `src/input/tests.rs`.
 
 ## Layout
 
@@ -31,6 +36,7 @@ src/
 ├── lib.rs          public exports and crate documentation
 ├── widgets.rs      consuming typed builders and value extraction
 ├── confirm.rs      Dialoguer-compatible boolean confirmation builder
+├── input.rs        typed text builder, validation and bounded editor/session submodules
 ├── layout.rs       shared prompt metadata and contextual layout configuration
 ├── state.rs        option identity, filtering, navigation and constraints
 ├── keyboard.rs     key-to-action mapping

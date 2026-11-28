@@ -1,7 +1,7 @@
-//! Typed terminal selections and button confirmations that complement Dialoguer.
+//! Typed terminal input, selections and button confirmations that complement Dialoguer.
 //!
 //! Values need neither `Clone` nor `Display`: labels and descriptions are independent.
-//! Dialoguer supplies text/password prompts; choisir supplies selections and [`Confirm`] buttons.
+//! Dialoguer supplies password prompts and themes; choisir supplies [`Input`], selections and [`Confirm`] buttons.
 //! The default [`theme::MinimalTheme`] uses bold questions with a blue `›`,
 //! answered questions with a blue `·`, yellow focus markers, and green values.
 //! Its styles can be customized, or any Dialoguer theme supplied.
@@ -29,7 +29,7 @@
 //! navigation. [`Select::shortcuts`] binds ASCII keys to immediately confirm original
 //! item indices when search is disabled (for example, Y/N for a `Select<bool>`).
 //!
-//! All three widgets accept `with_help` and `layout` with [`PromptLayout`]. Help is
+//! All four widgets accept `with_help` and `layout` with [`PromptLayout`]. Help is
 //! dimmed on the question line by default; [`ContextPosition`] moves or hides help,
 //! keyboard hints and optional constraint guidance. Summaries contain only the
 //! question and accepted values. [`HeadingOverflow`] controls wrapping, while
@@ -37,11 +37,24 @@
 //! Structured option descriptions use [`DescriptionPosition`] in the same layout:
 //! Below by default, or Inline with label-first ellipsis. Descriptions are dimmed,
 //! excluded from search and accepted summaries, and attached to original option identity.
+//!
+//! [`Input`] parses typed values with [`std::str::FromStr`], with no Clone or Display bound.
+//! Only configuring a typed default requires ToString. Its dim ghost preview stays outside
+//! the buffer: typing replaces it and clearing restores it. Empty Enter validates and returns
+//! the original default; without one, [`Input::allow_empty`] controls empty submission.
+//! Whitespace remains literal input. [`Input::with_initial_text`] sets actual editable prefill.
+//! Mutable Dialoguer validators run in registration order after parsing, or on the original default.
+//! Left/Right/Home/End and deletion operate on graphemes; long drafts scroll horizontally.
+//! Escape/Ctrl+C cancel (None for optional interaction); Q/Space are text and Tab is ignored.
+//! [`InputPosition::Auto`] places editing below headings with visible help, inline otherwise.
+//! [`DefaultDisplay::Hint`] selects theme-owned default hints instead of ghosts.
+//! Custom input formatters must preserve layout-owned newlines for exact Below placement.
 
 #![warn(missing_docs)]
 
 mod confirm;
 pub mod error;
+mod input;
 mod interaction;
 mod keyboard;
 mod layout;
@@ -53,7 +66,11 @@ mod widgets;
 
 pub use confirm::Confirm;
 pub use error::{Error, Result};
-pub use layout::{ContextPosition, DescriptionPosition, HeadingOverflow, PromptLayout};
+pub use input::Input;
+pub use layout::{
+    ContextPosition, DefaultDisplay, DescriptionPosition, HeadingOverflow, InputPosition,
+    PromptLayout,
+};
 pub use render::CounterPosition;
 pub use state::SearchMode;
 pub use widgets::{MultiSelect, Select};

@@ -2,6 +2,35 @@ use crate::SearchMode;
 use console::Key;
 
 #[derive(Debug, PartialEq, Eq)]
+pub(crate) enum InputAction {
+    Insert(char),
+    Left,
+    Right,
+    Home,
+    End,
+    Backspace,
+    Delete,
+    Submit,
+    Cancel,
+    Ignore,
+}
+
+pub(crate) fn decode_input(key: Key) -> InputAction {
+    match key {
+        Key::ArrowLeft => InputAction::Left,
+        Key::ArrowRight => InputAction::Right,
+        Key::Home | Key::Char('\u{1}') => InputAction::Home,
+        Key::End | Key::Char('\u{5}') => InputAction::End,
+        Key::Backspace => InputAction::Backspace,
+        Key::Del => InputAction::Delete,
+        Key::Enter => InputAction::Submit,
+        Key::Escape | Key::CtrlC => InputAction::Cancel,
+        Key::Char(c) if !c.is_control() => InputAction::Insert(c),
+        _ => InputAction::Ignore,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Move(isize),
     Confirm,

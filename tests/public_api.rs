@@ -1,9 +1,41 @@
-use choisir::{Confirm, CounterPosition, Error, MultiSelect, SearchMode, Select};
+use choisir::{Confirm, CounterPosition, Error, Input, MultiSelect, SearchMode, Select};
 use dialoguer::theme::Theme;
 
 struct CustomTheme;
 impl Theme for CustomTheme {}
 struct OwnedValue;
+
+#[test]
+fn input_exposes_typed_optional_and_dialoguer_text_alias_signatures() {
+    let theme = choisir::theme::MinimalTheme::default();
+    let attempts = std::cell::Cell::new(0);
+    let _ = Input::with_theme(&theme)
+        .with_prompt("Port")
+        .with_help("A local TCP port")
+        .default(8080_u16)
+        .with_initial_text("8081")
+        .allow_empty(false)
+        .show_default(false)
+        .report(false)
+        .layout(choisir::PromptLayout {
+            input_position: choisir::InputPosition::Below,
+            input_default_display: choisir::DefaultDisplay::Hint,
+            ..Default::default()
+        })
+        .validate_with(|_: &u16| {
+            attempts.set(attempts.get() + 1);
+            Ok::<(), &'static str>(())
+        });
+    let _: fn(Input<'static, u16>) -> choisir::Result<u16> = Input::interact;
+    let _: fn(Input<'static, u16>) -> choisir::Result<Option<u16>> = Input::interact_opt;
+    let _: fn(Input<'static, u16>, &console::Term) -> choisir::Result<u16> = Input::interact_on;
+    let _: fn(Input<'static, u16>, &console::Term) -> choisir::Result<Option<u16>> =
+        Input::interact_on_opt;
+    let _: fn(Input<'static, u16>) -> choisir::Result<u16> = Input::interact_text;
+    let _: fn(Input<'static, u16>, &console::Term) -> choisir::Result<u16> =
+        Input::interact_text_on;
+    let _ = <Input<'static, String> as Default>::default();
+}
 
 #[test]
 fn shared_prompt_layout_builders_accept_owned_values_and_cloneable_confirmations() {
@@ -151,6 +183,10 @@ fn unattended_terminals_are_rejected_instead_of_spinning() {
     let term = console::Term::stdout();
     // This also remains safe when the test suite is invoked from a real terminal.
     if !term.is_term() {
+        assert!(matches!(
+            Input::<String>::new().interact_on_opt(&term),
+            Err(Error::NotTerminal)
+        ));
         assert!(matches!(
             Select::new().item(OwnedValue, "One").interact_on_opt(&term),
             Err(Error::NotTerminal)

@@ -1,11 +1,11 @@
-//! Actionable selection diagnostics.
+//! Actionable prompt diagnostics. Historical diagnostic codes remain stable.
 use miette::Diagnostic;
 use thiserror::Error;
 
-/// Result returned by selection widgets.
+/// Result returned by choisir prompts.
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Selection failures. Cancellation is optional with `interact_opt`.
+/// Prompt failures. Cancellation is optional with `interact_opt`.
 #[derive(Debug, Error, Diagnostic)]
 #[non_exhaustive]
 pub enum Error {
@@ -21,14 +21,14 @@ pub enum Error {
     )]
     Configuration(String),
     /// The user cancelled.
-    #[error("selection cancelled")]
+    #[error("prompt cancelled")]
     #[diagnostic(
         code(choisir::selection::cancelled),
         help("Retry the prompt or use interact_opt to handle cancellation.")
     )]
     Cancelled,
     /// Interactive input requires a terminal.
-    #[error("selection output is not an interactive terminal")]
+    #[error("prompt output is not an interactive terminal")]
     #[diagnostic(
         code(choisir::terminal::unattended),
         help("Run in a terminal, or pass an attended console::Term to interact_on.")

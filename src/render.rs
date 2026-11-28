@@ -1,7 +1,13 @@
-use crate::layout::text::{lines, truncate, wrapped_lines};
+#[cfg(test)]
+use crate::layout::text::truncate;
+use crate::layout::text::{lines, wrapped_lines};
 use crate::{
-    ContextPosition, HeadingOverflow, PromptLayout, Result,
-    layout::{PromptMetadata, description, isolated, plain_boundaries},
+    ContextPosition, PromptLayout, Result,
+    layout::{
+        PromptMetadata,
+        blocks::{self, Blocks},
+        description, plain_boundaries,
+    },
     search::Matches,
     state::{Item, State},
 };
@@ -82,21 +88,7 @@ fn help(state: &State, compact: bool, inline: bool) -> String {
         Some(_) => ("Ctrl+C", "cancel"),
         None => ("Esc", "clear/cancel"),
     });
-    // Target stderr like the default interaction so redirected stdout does not disable styling.
-    let key_style = console::Style::new().for_stderr().cyan().dim();
-    let description_style = console::Style::new().for_stderr().white().dim();
-    let separator = description_style.apply_to(" · ").to_string();
-    bindings
-        .into_iter()
-        .map(|(key, description)| {
-            format!(
-                "{} {}",
-                key_style.apply_to(key),
-                description_style.apply_to(description)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(&separator)
+    blocks::bindings(&bindings)
 }
 
 fn inline_choices(
@@ -138,83 +130,6 @@ fn inline_choices(
     Ok(Some(buttons))
 }
 
-#[derive(Default)]
-struct Blocks {
-    above: Vec<String>,
-    heading: Vec<String>,
-    below: Vec<String>,
-    validation: Vec<String>,
-    footer: Vec<String>,
-    keys: Vec<String>,
-    inline: Vec<String>,
-}
-
-impl Blocks {
-    fn place(&mut self, text: String, position: ContextPosition, width: usize, wrap: bool) {
-        let rows = || {
-            if wrap {
-                wrapped_lines(&text, width)
-            } else {
-                lines(&text, width)
-            }
-        };
-        match position {
-            ContextPosition::Hidden => {}
-            ContextPosition::Inline => self.inline.push(text),
-            ContextPosition::Above => self.above.extend(rows()),
-            ContextPosition::Below => self.below.extend(rows()),
-            ContextPosition::Footer => self.footer.extend(rows()),
-        }
-    }
-
-    fn len(&self) -> usize {
-        self.above.len()
-            + self.heading.len()
-            + self.below.len()
-            + self.validation.len()
-            + self.footer.len()
-            + self.keys.len()
-    }
-
-    fn fit(&mut self, budget: usize, interaction_rows: usize) {
-        // Explanations and hints yield space before interaction, with validation retained longest.
-        while self.len() + interaction_rows > budget {
-            let removed = self
-                .keys
-                .pop()
-                .or_else(|| self.footer.pop())
-                .or_else(|| self.above.pop())
-                .or_else(|| self.below.pop())
-                .or_else(|| self.heading.pop())
-                .or_else(|| self.validation.pop());
-            if removed.is_none() {
-                break;
-            }
-        }
-    }
-
-    fn finish(
-        self,
-        interaction: impl IntoIterator<Item = String>,
-        inline: bool,
-        width: usize,
-    ) -> Vec<String> {
-        let mut rows = self.above;
-        rows.extend(self.heading);
-        if inline {
-            rows.extend(interaction);
-            rows.extend(self.below);
-        } else {
-            rows.extend(self.below);
-            rows.extend(interaction);
-        }
-        rows.extend(self.validation);
-        rows.extend(self.footer);
-        rows.extend(self.keys);
-        rows.into_iter().map(|row| truncate(&row, width)).collect()
-    }
-}
-
 fn constraint_hint<T>(items: &[Item<T>], state: &State) -> Option<String> {
     if !state.multiple || state.constraint_error().is_some() || state.feedback.is_some() {
         return None;
@@ -238,27 +153,14 @@ fn prepare<T>(
     inline: bool,
 ) -> Result<Blocks> {
     let layout = context.layout;
-    let help_text = context.prompt.help_text();
     let guidance = constraint_hint(items, state);
-    let wrap = match layout.heading_overflow {
-        HeadingOverflow::Auto => {
-            (help_text.is_some() && layout.help_position != ContextPosition::Hidden)
-                || layout.keybindings_position == ContextPosition::Inline
-                || (guidance.is_some()
-                    && layout.constraint_hints_position == ContextPosition::Inline)
-        }
-        HeadingOverflow::Wrap => true,
-        HeadingOverflow::Truncate => false,
-    };
+    let wrap = blocks::wraps(
+        context.prompt,
+        layout,
+        guidance.is_some() && layout.constraint_hints_position == ContextPosition::Inline,
+    );
     let mut blocks = Blocks::default();
-    if let Some(text) = help_text {
-        blocks.place(
-            layout.help_style.apply_to(text).to_string(),
-            layout.help_position,
-            width,
-            wrap,
-        );
-    }
+    blocks.help(context.prompt, layout, width, wrap);
     if let Some(text) = guidance {
         blocks.place(
             layout.help_style.apply_to(text).to_string(),
@@ -300,25 +202,8 @@ fn prepare<T>(
             blocks.place(counter.clone(), ContextPosition::Footer, width, wrap);
         }
     }
-    if layout.keybindings_position == ContextPosition::Footer {
-        blocks.keys = if wrap {
-            wrapped_lines(&keys, width)
-        } else {
-            lines(&keys, width)
-        };
-    } else {
-        blocks.place(keys, layout.keybindings_position, width, wrap);
-    }
-    let mut question = clean(&context.prompt.question);
-    let separator = clean(&layout.help_separator);
-    for part in &blocks.inline {
-        if !question.is_empty() {
-            question.push_str(&isolated(
-                &layout.help_style.apply_to(&separator).to_string(),
-            ));
-        }
-        question.push_str(&isolated(part));
-    }
+    blocks.keybindings(keys, layout, width, wrap);
+    let question = blocks.question(context.prompt, layout);
     let mut heading = String::new();
     if let Some(confirmation) = &state.confirmation {
         let active = if confirmation.show_default || confirmation.interacted {

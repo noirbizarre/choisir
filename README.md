@@ -18,11 +18,11 @@
 
 ---
 
-**choisir** adds typed, searchable selections and button confirmations to the [dialoguer](https://github.com/console-rs/dialoguer) ecosystem.
+**choisir** adds typed text input, searchable selections and button confirmations to the [dialoguer](https://github.com/console-rs/dialoguer) ecosystem.
 Give each owned value an independent label and optional description.
 No `Clone` or `Display` implementation required.
 
-Use **choisir** for Select, MultiSelect and keyboard-navigable Confirm buttons, **dialoguer** for Input, Password and themes,
+Use **choisir** for Input, Select, MultiSelect and keyboard-navigable Confirm buttons, **dialoguer** for Password and themes,
 and **console** for terminal capabilities.
 
 ![Typeahead single selection](docs/assets/select.gif)
@@ -182,7 +182,7 @@ mise run example description_layouts
 
 ### Prompt help and layout
 
-Select, MultiSelect and Confirm share `.with_help(...)` and `.layout(PromptLayout)` builders. The question and
+Input, Select, MultiSelect and Confirm share `.with_help(...)` and `.layout(PromptLayout)` builders. The question and
 help remain separate metadata; help defaults to dim text on the heading, before the theme's suffix:
 
 ```text
@@ -244,9 +244,87 @@ mise run example confirm_help
 
 ![Below-heading help, prompt counter and optional limit guidance](docs/assets/layout-constraints.gif)
 
-Shared prompt layout ([#1](https://github.com/noirbizarre/choisir/issues/1)) and structured option descriptions
-([#5](https://github.com/noirbizarre/choisir/issues/5)) use the same layout and frame engine. Structured text input,
-ghost defaults and conditional editable-line placement remain tracked in [#6](https://github.com/noirbizarre/choisir/issues/6).
+### Typed text input
+
+`Input<'a, T = String>` parses submitted text with `FromStr`. Parsed values need neither `Clone` nor `Display`;
+only `.default(T)` requires `ToString`. Accepting a default validates and returns the original value without
+reparsing its display text:
+
+```rust
+use choisir::Input;
+
+fn main() -> choisir::Result<()> {
+    let owner: String = Input::new()
+        .with_prompt("GitHub owner")
+        .default("noirbizarre".to_owned())
+        .interact()?;
+    let port: u16 = Input::new()
+        .with_prompt("Port")
+        .default(8080)
+        .validate_with(|port: &u16| {
+            if *port >= 1024 { Ok(()) } else { Err("Use a port of at least 1024") }
+        })
+        .interact()?;
+    println!("Owner: {owner}; port: {port}");
+    Ok(())
+}
+```
+
+The dim **ghost default is outside the editable buffer**: typing replaces the preview immediately, and deleting
+back to empty restores it. Left/Right/Home/End do not turn the preview into editable text.
+Use `.with_initial_text("edit-me")` for actual editable prefill, with the cursor initially at its end.
+`.show_default(false)` hides the preview without disabling default acceptance.
+
+Empty Enter accepts the configured default; without one it is rejected unless `.allow_empty(true)` is set.
+Parsing and validation still apply to allowed empty submissions. **Whitespace is literal input**, never trimmed
+or treated as an empty buffer. `.validate_with(...)` accepts Dialoguer's `InputValidator<T>`, including mutable
+closures with borrowed captures. Validators accumulate in registration order and stop at the first rejection.
+Parse and validation errors appear in the prompt, retaining the draft and cursor for correction.
+
+The single-line editor supports Unicode grapheme-aware Left/Right, Home/End, Backspace and Delete. Long text
+scrolls horizontally while the returned value retains the entire buffer. Q and Space are ordinary text;
+Up/Down and Tab/Ctrl+I are ignored. Escape/Ctrl+C return `Error::Cancelled`, or `None` from `interact_opt()`
+and `interact_on_opt()`. `interact_text()` and `interact_text_on()` are aliases for the same editor.
+
+Input uses the shared help styles and context placement. `InputPosition::Auto` keeps editing inline without
+visible help and places it below the heading when help is visible. Explicit `Inline` and `Below` preferences
+are available; an inline prefix that leaves no editing space falls back below. Configure presentation with:
+
+```rust
+use choisir::{DefaultDisplay, Input, InputPosition, PromptLayout};
+
+let input = Input::<String>::new().with_prompt("Owner").layout(PromptLayout {
+    input_position: InputPosition::Below,
+    input_default_display: DefaultDisplay::Ghost,
+    input_ghost_style: console::Style::new().for_stderr().dim(),
+    ..Default::default()
+});
+```
+
+`DefaultDisplay::Hint` delegates the default hint to the theme instead of drawing a ghost.
+`PromptLayout::legacy()` selects Inline editing with Hint defaults and above-question help.
+Oversized hints and optional context may be omitted to preserve editing space. Summaries contain only the
+question and accepted text; `.report(false)` clears the prompt without formatting or printing a summary.
+
+Custom themes use Dialoguer's `format_input_prompt` and `format_input_prompt_selection` hooks. For exact
+Below placement, the input formatter must preserve the layout-owned trailing newline in its prompt argument;
+the editor origin is measured from the actual formatted output, including theme-generated rows and suffixes.
+Using MinimalTheme with **Dialoguer's** Input retains Dialoguer's own editing/default behavior.
+
+```bash
+mise run example input_basic
+mise run example input_help
+mise run example input_typed
+mise run example input_layouts
+mise run example input_initial_text
+mise run example input_optional
+```
+
+![Typing a shorter value replaces the ghost default](docs/assets/input-ghost.gif)
+
+![Validation retry and restoring the ghost by clearing the draft](docs/assets/input-validation.gif)
+
+![Automatic and explicit editor placement, hint defaults and legacy layout](docs/assets/input-layouts.gif)
 
 ### Confirmation buttons
 

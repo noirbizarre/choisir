@@ -119,7 +119,11 @@ impl MinimalTheme {
         separator: &str,
     ) -> fmt::Result {
         if !prompt.is_empty() {
-            write!(f, "{} ", styled_text(&self.prompt_style, prompt))?;
+            write!(f, "{}", styled_text(&self.prompt_style, prompt))?;
+            // Input owns an explicit heading/marker boundary for Below placement.
+            if !prompt.ends_with('\n') {
+                f.write_str(" ")?;
+            }
         }
         if let Some(hint) = hint {
             write!(f, "{hint} ")?;

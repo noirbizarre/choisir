@@ -2,8 +2,33 @@
 use console::Style;
 use std::borrow::Cow;
 
+pub(crate) mod blocks;
 pub(crate) mod description;
 pub(crate) mod text;
+
+/// Placement of Input's editable line, independent of contextual-help placement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InputPosition {
+    /// Inline without visible help; below the heading when help is present.
+    #[default]
+    Auto,
+    /// Prefer editing beside the question; fall back below if the prefix consumes the available width.
+    Inline,
+    /// Edit on a separate line after the heading.
+    Below,
+}
+
+/// Presentation of a configured Input default; neither mode is an informational placeholder.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DefaultDisplay {
+    /// Dim preview at the editable origin, replaced on typing (default).
+    #[default]
+    Ghost,
+    /// A theme-generated default hint, separate from editable text.
+    Hint,
+}
 
 /// Placement of structured option descriptions, independent of horizontal choices.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,7 +75,7 @@ pub enum HeadingOverflow {
     Truncate,
 }
 
-/// Focused presentation settings shared by Select, MultiSelect and Confirm.
+/// Focused presentation settings shared by Input, Select, MultiSelect and Confirm.
 ///
 /// Question and answer styling still belongs to Dialoguer's `Theme`. Help defaults
 /// to a dim inline annotation with ` - `; keyboard hints default to the footer.
@@ -58,6 +83,8 @@ pub enum HeadingOverflow {
 /// choices. Completed summaries always omit all contextual information.
 /// Structured option descriptions are dimmed Below by default. Inline descriptions
 /// keep one physical row, prioritizing the label and ellipsizing explanatory text.
+/// Input defaults to ghost previews and Auto editor placement; option descriptions,
+/// counters and proactive selection-limit guidance do not apply to Input.
 ///
 /// ```no_run
 /// use choisir::{ContextPosition, PromptLayout, Select};
@@ -85,13 +112,19 @@ pub struct PromptLayout {
     /// Tiny frames prioritize interaction over context.
     pub heading_overflow: HeadingOverflow,
     /// Option description placement for Select/MultiSelect (default: Below).
-    /// Confirm ignores option-description settings.
+    /// Input and Confirm ignore option-description settings.
     pub description_position: DescriptionPosition,
     /// Option description and inline separator style (default: dim terminal foreground).
     pub description_style: Style,
     /// Separator before an inline option description (default: ` - `).
     /// Sanitized before display; omitted when the description is empty or cannot fit.
     pub description_separator: Cow<'static, str>,
+    /// Editable-line placement for Input only (default: Auto).
+    pub input_position: InputPosition,
+    /// Input default presentation (default: Ghost).
+    pub input_default_display: DefaultDisplay,
+    /// Input ghost-preview style (default: dim terminal foreground).
+    pub input_ghost_style: Style,
 }
 
 impl Default for PromptLayout {
@@ -106,12 +139,16 @@ impl Default for PromptLayout {
             description_position: DescriptionPosition::Below,
             description_style: Style::new().for_stderr().dim(),
             description_separator: Cow::Borrowed(" - "),
+            input_position: InputPosition::Auto,
+            input_default_display: DefaultDisplay::Ghost,
+            input_ghost_style: Style::new().for_stderr().dim(),
         }
     }
 }
 
 impl PromptLayout {
     /// Above-question help, truncating selection headings and plain Below descriptions.
+    /// Input prefers inline editing with theme-owned default hints.
     /// Confirm retains its wrapped question/buttons presentation.
     pub fn legacy() -> Self {
         Self {
@@ -119,12 +156,14 @@ impl PromptLayout {
             heading_overflow: HeadingOverflow::Truncate,
             description_position: DescriptionPosition::Below,
             description_style: Style::new().for_stderr(),
+            input_position: InputPosition::Inline,
+            input_default_display: DefaultDisplay::Hint,
             ..Self::default()
         }
     }
 }
 
-// No option/state dependency: a future text-input widget can reuse the same metadata.
+// No option/state dependency: text input and selections share context without sharing editor state.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PromptMetadata {
     pub question: String,
