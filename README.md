@@ -25,12 +25,6 @@ No `Clone` or `Display` implementation required.
 Use **choisir** for Input, Select, MultiSelect and keyboard-navigable Confirm buttons, **dialoguer** for Password and themes,
 and **console** for terminal capabilities.
 
-![Typeahead single selection](docs/assets/select.gif)
-
-![Multiple selection and global inversion through a filter](docs/assets/multi-select.gif)
-
-![Selection constraints](docs/assets/constraints.gif)
-
 ## Installation
 
 ```bash
@@ -74,6 +68,11 @@ Builders consume `self`; interactions move values out without cloning. Defaults 
 input indices**. Multiple selections are always returned in original input order, regardless of search ranking.
 Preselected indices may repeat. Preselection below the minimum is allowed; above the maximum is an error.
 
+**MultiSelect:** filter the list, invert all options with Ctrl+A, then clear the filter to see that hidden options
+were included. Run `mise run example multi_select_invert`.
+
+![Multiple selection and global inversion through a filter](docs/assets/multi-select.gif)
+
 ### Search
 
 | Mode | Behavior |
@@ -86,6 +85,16 @@ Text immediately edits the query; there is no activation key or query-language s
 matched text is highlighted in yellow, with no separate search field.
 Descriptions are contextual information only. Clearing a query restores input order. Filtering never discards
 checked state. The highlighted original item stays highlighted if still present in the results.
+
+**Typeahead:** filter destinations with a contiguous query, edit it with Backspace, and navigate before accepting.
+Run `mise run example select_typeahead`.
+
+![Typeahead single selection](docs/assets/select.gif)
+
+**Fuzzy search:** type `cgt` to match the noncontiguous letters in `cargo test`, then accept the result.
+Run `mise run example select_fuzzy` (the task enables the optional `fuzzy` feature).
+
+![Noncontiguous fuzzy matching and accepted command](docs/assets/select-fuzzy.gif)
 
 ### Keyboard
 
@@ -131,6 +140,11 @@ MultiSelect still supports inversion and confirmation of existing valid selectio
 An empty option list, invalid original indices, impossible bounds or excessive preselection are configuration
 errors, checked before opening a terminal. Terminal and custom-theme failures are typed errors implementing
 `miette::Diagnostic` with recovery hints.
+
+**Selection limits:** Enter rejects too few selections, and Space stops adding options at the maximum.
+Run `mise run example multi_select_constraints`.
+
+![Selection constraints](docs/assets/constraints.gif)
 
 ### Option descriptions
 

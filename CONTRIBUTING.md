@@ -313,14 +313,17 @@ mise run demos                # Build examples, validate tapes and regenerate al
 mise run demo constraints     # Build examples, validate tapes and regenerate one GIF
 ```
 
-Demo names are `select`, `multi-select`, `constraints`, `minimal-theme`, `dialoguer-prompts`, `inline-confirm`,
+Demo names are `select`, `select-fuzzy`, `multi-select`, `constraints`, `minimal-theme`, `dialoguer-prompts`, `inline-confirm`,
 `prompt-layouts`, `layout-constraints`, `description-layouts`, `described-multi-select`, `input-ghost`,
 `input-validation` and `input-layouts`.
 Both recording tasks build all examples
 with fuzzy search enabled before recording. Use `mise run examples:build` to build examples on their own, and
 `mise run example <name>` to run any example interactively; `mise run example --help` lists the available names.
+Bulk regeneration stops at the first failed recording and returns its failure status.
 
-The tapes launch prebuilt Cargo examples, use fixed 90-column, 18-row terminals, and hide shell setup.
+The tapes launch prebuilt native debug examples from `target/debug/examples`, use fixed 90-column, 18-row terminals,
+and hide shell setup. If using a custom Cargo target directory or cross-compilation target, adjust the tape's
+executable path to match the build output.
 Output GIFs live in `docs/assets/` and are referenced directly by the README. Review the generated images
 whenever changing interaction or rendering. If browser discovery fails, set `VHS_BROWSER_PATH` to your
 Chromium executable. Do not add VHS to normal builds or required CI.

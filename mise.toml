@@ -223,4 +223,4 @@ run = 'vhs "docs/vhs/${usage_name?}.tape"'
 description = "Regenerate all VHS demo GIFs"
 depends = ["examples:build", "demos:validate"]
 tools = { vhs = "0.12.1" }
-run = "for tape in docs/vhs/*.tape; do vhs $tape; done"
+run = 'for tape in docs/vhs/*.tape; do vhs "$tape" || exit; done'
