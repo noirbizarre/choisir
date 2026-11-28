@@ -68,6 +68,70 @@ fn plain(rows: &[String]) -> Vec<String> {
 }
 
 #[test]
+fn description_matches_keep_their_own_style_and_never_highlight_or_sanitize_the_label_again() {
+    let yellow = Style::new().yellow().force_styling(true);
+    for position in [DescriptionPosition::Below, DescriptionPosition::Inline] {
+        let mut layout = layout(position);
+        layout.description_style = Style::new().blue().dim().force_styling(true);
+        let raw = "\x1b[41mCAFÉ\x1b[0m detail 界 e\u{301}";
+        let normalized = description::normalized(Some(raw)).unwrap();
+        let indices = crate::search::Matches::new(SearchMode::Typeahead, "é").indices(&normalized);
+        let rows = description::compose_with_matches(
+            vec![" label".into()],
+            Some(raw),
+            &layout,
+            80,
+            &indices,
+            &yellow,
+        );
+        let text = rows.join("\n");
+        assert!(text.contains("\x1b[33mÉ"));
+        assert!(!text.contains("\x1b[41m"));
+        assert!(text.contains("\x1b[34m") && text.contains("\x1b[2m"));
+        let base = layout.description_style.apply_to("").to_string();
+        let prefix = base.strip_suffix("\x1b[0m").unwrap();
+        assert!(
+            text.contains(&format!("É\x1b[m{prefix} detail")),
+            "{text:?}"
+        );
+        assert!(plain(&rows).join("\n").contains("CAFÉ detail 界 e\u{301}"));
+        assert!(!rows[0].starts_with("\x1b[33m"));
+        for width in 1..30 {
+            let rows = description::compose_with_matches(
+                vec![" label".into()],
+                Some(raw),
+                &layout,
+                width,
+                &indices,
+                &yellow,
+            );
+            // Final frame clipping owns the label budget; inline annotation must never displace it.
+            assert!(console::strip_ansi_codes(&rows[0]).starts_with(" label"));
+        }
+    }
+}
+
+#[test]
+fn description_only_search_retains_labels_and_summaries_without_label_highlights() {
+    let options = items();
+    let mut state = State::new(&options, SearchMode::Typeahead, false, 0, options.len(), 0);
+    state.search_fields = crate::SearchFields::Description;
+    for c in "second".chars() {
+        state.apply(crate::keyboard::Action::Text(c), &options);
+    }
+    assert_eq!(state.visible, [1]);
+    for position in [DescriptionPosition::Below, DescriptionPosition::Inline] {
+        let rows = frame(&options, &state, &layout(position), &SimpleTheme, (24, 90));
+        let text = plain(&rows).join("\n");
+        assert!(text.contains("Same") && text.contains("Second detail"));
+    }
+    assert_eq!(
+        render::summary(&options, &state, "Picked", &SimpleTheme).unwrap(),
+        "Picked: Same"
+    );
+}
+
+#[test]
 fn both_widgets_place_structured_descriptions_beside_or_below_their_labels() {
     let items = items();
     for multiple in [false, true] {

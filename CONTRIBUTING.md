@@ -296,6 +296,9 @@ mise exec -- cargo tree --no-default-features -e normal
 The last command must not include regex, Frizbee, fuzzy-matcher or Indicatif. All-target testing compiles the
 examples, including fuzzy examples when enabled. State transitions, key decoding and frame layout have
 deterministic unit tests; public API tests do not require a real terminal.
+Advanced selection tests cover item-associated shortcut validation, Vim/search precedence, row-budget page
+targets and opt-in description matching. Paging uses the last successfully drawn geometry; keep measurement
+bounded to neighboring viewports and preserve hidden checks and original-order result extraction.
 
 Input has deterministic grapheme-editor, typed-submission, layout and cursor-aware session tests in
 `src/input/tests.rs`. Changes to terminal interaction also warrant a real PTY smoke check for Ctrl+C,
@@ -323,7 +326,7 @@ mise run demo constraints     # Build examples, validate tapes and regenerate on
 
 Demo names are `select`, `select-fuzzy`, `multi-select`, `constraints`, `minimal-theme`, `dialoguer-prompts`, `inline-confirm`,
 `prompt-layouts`, `layout-constraints`, `description-layouts`, `described-multi-select`, `input-ghost`,
-`input-validation`, `input-layouts` and `input-constraints`.
+`input-validation`, `input-layouts`, `input-constraints`, `item-shortcuts` and `advanced-selection`.
 Both recording tasks build all examples
 with all features enabled before recording. Use `mise run examples:build` to build examples on their own, and
 `mise run example <name>` to run any example interactively; `mise run example --help` lists the available names.

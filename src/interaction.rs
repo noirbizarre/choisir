@@ -18,7 +18,7 @@ pub(crate) fn drive<T>(
     items: &[Item<T>],
     state: &mut State,
     mut read: impl FnMut() -> Result<Key>,
-    mut draw: impl FnMut(&State) -> Result<()>,
+    mut draw: impl FnMut(&mut State) -> Result<()>,
 ) -> Result<bool> {
     loop {
         draw(state)?;
@@ -54,15 +54,17 @@ pub(crate) fn run<T>(
         |state| {
             let (rows, cols) = term.size();
             let frame =
-                render::frame_configured(items, state, context, rows as usize, cols as usize)?;
+                render::frame_with_navigation(items, state, context, rows as usize, cols as usize)?;
             term.flush()?;
             redraw(
                 &mut previous,
-                &frame,
+                &frame.rows,
                 |rows| Ok(term.clear_last_lines(rows)?),
                 |text| Ok(term.write_line(text)?),
             )?;
             term.flush()?;
+            // Publish targets only after the frame really reached the terminal.
+            state.navigation = Some(frame.navigation);
             Ok(())
         },
     );
@@ -157,6 +159,118 @@ mod tests {
                 selected: false,
             })
             .collect()
+    }
+
+    #[test]
+    fn page_geometry_tracks_resize_filtering_and_cleanup_on_acceptance_and_cancellation() {
+        for accept in [false, true] {
+            let items: Vec<_> = (0..20)
+                .map(|value| Item {
+                    value,
+                    label: format!("Option {value}"),
+                    description: None,
+                    selected: false,
+                })
+                .collect();
+            let mut state = State::new(&items, SearchMode::Typeahead, false, 0, items.len(), 0);
+            state.page_navigation = true;
+            state.vim_navigation = true;
+            let metadata = PromptMetadata {
+                question: "Options".into(),
+                help: None,
+            };
+            let layout = PromptLayout {
+                keybindings_position: ContextPosition::Hidden,
+                ..Default::default()
+            };
+            let context = RenderContext {
+                prompt: &metadata,
+                layout: &layout,
+                theme: &SimpleTheme,
+                counter: CounterPosition::None,
+            };
+            let mut sizes = [(7, 90), (12, 25), (8, 60), (10, 90), (6, 90)].into_iter();
+            let mut keys = [
+                Key::PageDown,
+                Key::Char('z'),
+                Key::Escape,
+                Key::PageDown,
+                if accept { Key::Enter } else { Key::CtrlC },
+            ]
+            .into_iter();
+            let mut previous = 0;
+            let mut heights = Vec::new();
+            let events = RefCell::new(Vec::new());
+            let result = drive(
+                &items,
+                &mut state,
+                || Ok(keys.next().unwrap()),
+                |state| {
+                    let (rows, cols) = sizes.next().unwrap();
+                    let frame = render::frame_with_navigation(&items, state, &context, rows, cols)?;
+                    if state.query == "z" {
+                        assert!(state.visible.is_empty());
+                        assert_eq!(frame.navigation.page_down, None);
+                    }
+                    heights.push(frame.rows.len());
+                    redraw(
+                        &mut previous,
+                        &frame.rows,
+                        |rows| {
+                            events.borrow_mut().push(Event::Clear(rows));
+                            Ok(())
+                        },
+                        |text| {
+                            events.borrow_mut().push(Event::Write(text.into()));
+                            Ok(())
+                        },
+                    )?;
+                    state.navigation = Some(frame.navigation);
+                    Ok(())
+                },
+            );
+            assert_eq!(
+                finish(
+                    &items,
+                    &state,
+                    &context,
+                    &mut previous,
+                    result,
+                    |rows| {
+                        events.borrow_mut().push(Event::Clear(rows));
+                        Ok(())
+                    },
+                    |text| {
+                        events.borrow_mut().push(Event::Write(text.into()));
+                        Ok(())
+                    }
+                )
+                .unwrap(),
+                accept
+            );
+            assert_eq!(state.active, Some(8));
+            let events = events.into_inner();
+            let cleared: Vec<_> = events
+                .iter()
+                .filter_map(|event| match event {
+                    Event::Clear(rows) => Some(*rows),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                cleared,
+                std::iter::once(0).chain(heights).collect::<Vec<_>>()
+            );
+            assert_eq!(previous, 0);
+            if accept {
+                assert_eq!(
+                    events.last(),
+                    Some(&Event::Write("Options: Option 8".into()))
+                );
+            } else {
+                assert!(matches!(events.last(), Some(Event::Clear(_))));
+            }
+        }
     }
 
     #[test]

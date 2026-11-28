@@ -6,8 +6,8 @@ use crate::{
         blocks::{self, Blocks},
         description, plain_boundaries,
     },
-    search::Matches,
-    state::{Item, State},
+    search::{Matches, highlight},
+    state::{Item, NavigationGeometry, State},
 };
 use dialoguer::theme::Theme;
 
@@ -16,6 +16,11 @@ pub(crate) struct RenderContext<'a> {
     pub layout: &'a PromptLayout,
     pub theme: &'a dyn Theme,
     pub counter: CounterPosition,
+}
+
+pub(crate) struct SelectionFrame {
+    pub rows: Vec<String>,
+    pub navigation: NavigationGeometry,
 }
 
 /// Where MultiSelect displays its selection count or String Input displays its grapheme count.
@@ -31,38 +36,16 @@ pub enum CounterPosition {
     Footer,
 }
 
-fn highlight(label: &str, indices: &[usize], style: &console::Style) -> String {
-    let mut output = String::new();
-    let mut start = 0;
-    let mut matched = false;
-    for (index, character) in label.char_indices() {
-        // Frizbee may identify UTF-8 continuation bytes: highlight their entire character.
-        let next = indices
-            .iter()
-            .any(|&i| (index..index + character.len_utf8()).contains(&i));
-        if next != matched {
-            let part = &label[start..index];
-            if matched {
-                output.push_str(&style.apply_to(part).to_string());
-            } else {
-                output.push_str(part);
-            }
-            start = index;
-            matched = next;
-        }
-    }
-    if matched {
-        output.push_str(&style.apply_to(&label[start..]).to_string());
-    } else {
-        output.push_str(&label[start..]);
-    }
-    output
-}
-
 pub(crate) use crate::layout::clean;
 
 fn help(state: &State, compact: bool, inline: bool) -> String {
     let mut bindings = vec![(if inline { "←→" } else { "↑↓" }, "move")];
+    if state.vim_enabled() {
+        bindings.push(("j/k", "move"));
+    }
+    if state.page_navigation && !inline {
+        bindings.push(("PgUp/PgDn", "page"));
+    }
     if state.multiple {
         bindings.push(("Space", "toggle"));
         bindings.push(if compact {
@@ -200,7 +183,13 @@ fn prepare<T>(
             blocks.place(counter.clone(), ContextPosition::Footer, width, wrap);
         }
     }
-    blocks.keybindings(keys, layout, width, wrap);
+    // Extra opt-in navigation bindings must stay discoverable rather than truncate the last binding.
+    blocks.keybindings(
+        keys,
+        layout,
+        width,
+        wrap || state.vim_enabled() || (state.page_navigation && !inline),
+    );
     let question = blocks.question(context.prompt, layout);
     let below = state.confirmation.is_some() && layout.confirm_position == ConfirmPosition::Below;
     let mut heading = String::new();
@@ -317,6 +306,7 @@ pub(crate) fn frame<T>(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn frame_configured<T>(
     items: &[Item<T>],
     state: &State,
@@ -324,6 +314,38 @@ pub(crate) fn frame_configured<T>(
     rows: usize,
     cols: usize,
 ) -> Result<Vec<String>> {
+    Ok(frame_with_navigation(items, state, context, rows, cols)?.rows)
+}
+
+// Measure only a neighboring page, plus the first nonfitting item; never scan a whole long list.
+fn page_target(
+    indices: impl Iterator<Item = usize>,
+    budget: usize,
+    option: &mut impl FnMut(usize) -> Result<Vec<String>>,
+) -> Result<Option<usize>> {
+    let mut target = None;
+    let mut used = 0usize;
+    for index in indices {
+        let height = option(index)?.len();
+        if target.is_some() && height > budget.saturating_sub(used) {
+            break;
+        }
+        target = Some(index);
+        used = used.saturating_add(height);
+        if used >= budget {
+            break;
+        }
+    }
+    Ok(target)
+}
+
+pub(crate) fn frame_with_navigation<T>(
+    items: &[Item<T>],
+    state: &State,
+    context: &RenderContext<'_>,
+    rows: usize,
+    cols: usize,
+) -> Result<SelectionFrame> {
     // One spare column avoids the terminal's delayed right-margin wrapping.
     let width = cols.saturating_sub(1);
     let budget = rows.saturating_sub(1).max(1);
@@ -345,14 +367,25 @@ pub(crate) fn frame_configured<T>(
         // Retain the button end of the opaque confirmation hook on short terminals.
         let excess = interaction.len().saturating_sub(available);
         interaction.drain(..excess);
-        return Ok(blocks.finish(interaction, inline, width));
+        return Ok(SelectionFrame {
+            rows: blocks.finish(interaction, inline, width),
+            navigation: NavigationGeometry {
+                effective_inline: true,
+                ..Default::default()
+            },
+        });
     }
     let mut matches = Matches::new(state.search, &state.query);
     let match_style = console::Style::new().for_stderr().yellow();
     let mut option = |i: usize| -> Result<Vec<String>> {
         let mut text = String::new();
         let label = clean(&items[i].label);
-        let label = highlight(&label, &matches.indices(&label), &match_style);
+        let indices = if state.search_fields.label() {
+            matches.indices(&label)
+        } else {
+            Vec::new()
+        };
+        let label = highlight(&label, &indices, &match_style);
         if state.multiple {
             context.theme.format_multi_select_prompt_item(
                 &mut text,
@@ -372,11 +405,24 @@ pub(crate) fn frame_configured<T>(
         if row.is_empty() {
             row.push(" ".into());
         }
-        Ok(description::compose(
+        if !state.search_fields.description() {
+            return Ok(description::compose(
+                row,
+                items[i].description.as_deref(),
+                context.layout,
+                width,
+            ));
+        }
+        let description_indices = description::normalized(items[i].description.as_deref())
+            .map(|text| matches.indices(&text))
+            .unwrap_or_default();
+        Ok(description::compose_with_matches(
             row,
             items[i].description.as_deref(),
             context.layout,
             width,
+            &description_indices,
+            &match_style,
         ))
     };
     // A description beside its label still belongs to a vertical option, not a horizontal button.
@@ -400,7 +446,13 @@ pub(crate) fn frame_configured<T>(
             buttons = format!("{question} {buttons}");
         }
         blocks.fit(budget, 1);
-        return Ok(blocks.finish([buttons], true, width));
+        return Ok(SelectionFrame {
+            rows: blocks.finish([buttons], true, width),
+            navigation: NavigationGeometry {
+                effective_inline: true,
+                ..Default::default()
+            },
+        });
     }
     blocks.fit(budget, 1);
     let available = budget.saturating_sub(blocks.len()).max(1);
@@ -430,7 +482,23 @@ pub(crate) fn frame_configured<T>(
     } else {
         body.push_back(" No matching options".into());
     }
-    Ok(blocks.finish(body, false, width))
+    let mut navigation = NavigationGeometry::default();
+    if state.page_navigation && !state.visible.is_empty() {
+        navigation.page_up = page_target(
+            state.visible[..active].iter().rev().copied(),
+            available,
+            &mut option,
+        )?;
+        navigation.page_down = page_target(
+            state.visible[active + 1..].iter().copied(),
+            available,
+            &mut option,
+        )?;
+    }
+    Ok(SelectionFrame {
+        rows: blocks.finish(body, false, width),
+        navigation,
+    })
 }
 
 pub(crate) fn summary<T>(
@@ -466,6 +534,213 @@ pub(crate) fn summary<T>(
 #[cfg(test)]
 mod tests {
     use super::{highlight, truncate, wrapped_lines};
+
+    fn page_items(count: usize) -> Vec<crate::state::Item<usize>> {
+        (0..count)
+            .map(|index| crate::state::Item {
+                value: index,
+                label: format!("Item {index}"),
+                description: None,
+                selected: false,
+            })
+            .collect()
+    }
+
+    fn page_frame(
+        items: &[crate::state::Item<usize>],
+        state: &crate::state::State,
+        layout: &crate::PromptLayout,
+        theme: &dyn dialoguer::theme::Theme,
+        size: (usize, usize),
+    ) -> super::SelectionFrame {
+        super::frame_with_navigation(
+            items,
+            state,
+            &super::RenderContext {
+                prompt: &crate::layout::PromptMetadata::default(),
+                layout,
+                theme,
+                counter: super::CounterPosition::None,
+            },
+            size.0,
+            size.1,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn page_targets_use_fitted_body_rows_and_clamp_without_losing_checked_state() {
+        use crate::{ContextPosition, PromptLayout, SearchMode, keyboard::Action, state::State};
+        let items = page_items(20);
+        let layout = PromptLayout {
+            keybindings_position: ContextPosition::Hidden,
+            ..Default::default()
+        };
+        let mut state = State::new(&items, SearchMode::Disabled, true, 0, items.len(), 0);
+        state.page_navigation = true;
+        state.selected[0] = true;
+        let frame = page_frame(
+            &items,
+            &state,
+            &layout,
+            &dialoguer::theme::SimpleTheme,
+            (7, 90),
+        );
+        assert_eq!(frame.navigation.page_down, Some(5));
+        assert_eq!(frame.navigation.page_up, None);
+        state.navigation = Some(frame.navigation);
+        state.apply(Action::Page(1), &items);
+        assert_eq!(state.active, Some(5));
+        assert!(state.navigation.is_none());
+        state.active = Some(19);
+        state.navigation = Some(
+            page_frame(
+                &items,
+                &state,
+                &layout,
+                &dialoguer::theme::SimpleTheme,
+                (7, 90),
+            )
+            .navigation,
+        );
+        state.apply(Action::Page(1), &items);
+        assert_eq!(state.active, Some(19));
+        state.apply(Action::Page(-1), &items);
+        assert_eq!(state.active, Some(14));
+        assert!(state.selected[0]);
+        state.search = SearchMode::Typeahead;
+        state.navigation = Some(
+            page_frame(
+                &items,
+                &state,
+                &layout,
+                &dialoguer::theme::SimpleTheme,
+                (7, 90),
+            )
+            .navigation,
+        );
+        state.apply(Action::Text('z'), &items);
+        assert!(state.navigation.is_none() && state.visible.is_empty());
+        let frame = page_frame(
+            &items,
+            &state,
+            &layout,
+            &dialoguer::theme::SimpleTheme,
+            (7, 90),
+        );
+        assert_eq!(frame.navigation.page_down, None);
+        assert_eq!(frame.navigation.page_up, None);
+    }
+
+    #[test]
+    fn page_size_accounts_for_description_rows_multiline_themes_and_oversized_items() {
+        use crate::{ContextPosition, DescriptionPosition, PromptLayout, SearchMode, state::State};
+        let mut items = page_items(20);
+        for item in &mut items {
+            item.description = Some("Detail".into());
+        }
+        let mut state = State::new(&items, SearchMode::Disabled, false, 0, items.len(), 0);
+        state.page_navigation = true;
+        for (position, target) in [
+            (DescriptionPosition::Below, 2),
+            (DescriptionPosition::Inline, 5),
+        ] {
+            let layout = PromptLayout {
+                description_position: position,
+                keybindings_position: ContextPosition::Hidden,
+                ..Default::default()
+            };
+            assert_eq!(
+                page_frame(
+                    &items,
+                    &state,
+                    &layout,
+                    &dialoguer::theme::SimpleTheme,
+                    (7, 90)
+                )
+                .navigation
+                .page_down,
+                Some(target)
+            );
+        }
+        struct TallTheme;
+        impl dialoguer::theme::Theme for TallTheme {
+            fn format_select_prompt_item(
+                &self,
+                f: &mut dyn std::fmt::Write,
+                label: &str,
+                _: bool,
+            ) -> std::fmt::Result {
+                write!(f, "{label}\na\nb\nc\nd\ne")
+            }
+        }
+        let layout = PromptLayout {
+            keybindings_position: ContextPosition::Hidden,
+            ..Default::default()
+        };
+        for rows in 1..8 {
+            let frame = page_frame(&items, &state, &layout, &TallTheme, (rows, 20));
+            assert_eq!(frame.navigation.page_down, Some(1));
+            assert!(frame.rows.len() <= rows.saturating_sub(1).max(1));
+        }
+    }
+
+    #[test]
+    fn paging_and_its_hints_follow_effective_inline_layout_and_measure_only_bounded_neighbors() {
+        use crate::{ContextPosition, PromptLayout, SearchMode, state::State};
+        let mut items = page_items(2);
+        let mut state = State::new(&items, SearchMode::Disabled, false, 0, items.len(), 0);
+        state.inline = true;
+        state.page_navigation = true;
+        state.vim_navigation = true;
+        let frame = page_frame(
+            &items,
+            &state,
+            &PromptLayout::default(),
+            &dialoguer::theme::SimpleTheme,
+            (24, 90),
+        );
+        assert!(frame.navigation.effective_inline);
+        assert!(!frame.rows.join("\n").contains("PgUp/PgDn"));
+        assert!(frame.rows.join("\n").contains("j/k"));
+        items[0].description = Some("Detail".into());
+        let frame = page_frame(
+            &items,
+            &state,
+            &PromptLayout::default(),
+            &dialoguer::theme::SimpleTheme,
+            (24, 90),
+        );
+        assert!(!frame.navigation.effective_inline);
+        assert!(frame.rows.join("\n").contains("PgUp/PgDn"));
+        struct CountingTheme(std::cell::Cell<usize>);
+        impl dialoguer::theme::Theme for CountingTheme {
+            fn format_select_prompt_item(
+                &self,
+                f: &mut dyn std::fmt::Write,
+                label: &str,
+                _: bool,
+            ) -> std::fmt::Result {
+                self.0.set(self.0.get() + 1);
+                f.write_str(label)
+            }
+        }
+        let items = page_items(1000);
+        let mut state = State::new(&items, SearchMode::Disabled, false, 0, items.len(), 500);
+        let layout = PromptLayout {
+            keybindings_position: ContextPosition::Hidden,
+            ..Default::default()
+        };
+        let theme = CountingTheme(std::cell::Cell::new(0));
+        page_frame(&items, &state, &layout, &theme, (7, 90));
+        assert!(theme.0.get() <= 6);
+        theme.0.set(0);
+        state.page_navigation = true;
+        let frame = page_frame(&items, &state, &layout, &theme, (7, 90));
+        assert_eq!(frame.navigation.page_up, Some(495));
+        assert_eq!(frame.navigation.page_down, Some(505));
+        assert!(theme.0.get() <= 16);
+    }
 
     #[test]
     fn yellow_highlighting_preserves_unicode_and_groups_adjacent_matched_characters() {

@@ -15,6 +15,7 @@
 //! # Ok::<(), choisir::Error>(())
 //! ```
 
+use crate::layout::styled_text;
 use console::Style;
 use dialoguer::theme::Theme;
 use std::fmt;
@@ -138,17 +139,6 @@ impl Default for MinimalTheme {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn styled_text(style: &Style, text: &str) -> String {
-    let empty = style.apply_to("").to_string();
-    let Some(prefix) = empty.strip_suffix("\x1b[0m") else {
-        return text.into();
-    };
-    // console wraps text but does not restore outer styles after an inner reset.
-    // Reapply the base after console-generated resets without changing inline styles themselves.
-    let text = text.replace("\x1b[0m", &format!("\x1b[0m{prefix}"));
-    style.apply_to(text).to_string()
 }
 
 impl Theme for MinimalTheme {

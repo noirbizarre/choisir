@@ -1,10 +1,10 @@
 use crate::{Error, Result, keyboard::Action};
 
-/// How option labels are searched.
+/// How configured option fields are searched.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SearchMode {
-    /// Printable keys are ignored.
+    /// Printable text is ignored unless bound to enabled navigation or a choice shortcut.
     #[default]
     Disabled,
     /// Case-insensitive substring matching in input order.
@@ -14,12 +14,43 @@ pub enum SearchMode {
     Fuzzy,
 }
 
+/// Option fields searched by the independently configured [`SearchMode`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SearchFields {
+    /// Search labels only, retaining the existing label-matching behavior (default).
+    #[default]
+    Label,
+    /// Search normalized descriptions only; labels are not highlighted.
+    Description,
+    /// Match the whole query independently against either sanitized field.
+    /// Fuzzy ranking uses the best field score, with original input order breaking ties.
+    LabelAndDescription,
+}
+
+impl SearchFields {
+    pub(crate) fn label(self) -> bool {
+        self != Self::Description
+    }
+    pub(crate) fn description(self) -> bool {
+        self != Self::Label
+    }
+}
+
 // Identity is the immutable vector position; filtering only rearranges indices.
 pub(crate) struct Item<T> {
     pub value: T,
     pub label: String,
     pub description: Option<String>,
     pub selected: bool,
+}
+
+// Targets describe the last successfully drawn viewport, never terminal geometry inside selection logic.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct NavigationGeometry {
+    pub effective_inline: bool,
+    pub page_up: Option<usize>,
+    pub page_down: Option<usize>,
 }
 
 pub(crate) struct State {
@@ -35,6 +66,10 @@ pub(crate) struct State {
     pub inline: bool,
     pub shortcuts: Vec<(char, usize)>,
     pub confirmation: Option<Confirmation>,
+    pub vim_navigation: bool,
+    pub page_navigation: bool,
+    pub search_fields: SearchFields,
+    pub navigation: Option<NavigationGeometry>,
     #[cfg(feature = "fuzzy")]
     matcher: frizbee::Matcher,
 }
@@ -76,6 +111,10 @@ impl State {
             inline: false,
             shortcuts: Vec::new(),
             confirmation: None,
+            vim_navigation: false,
+            page_navigation: false,
+            search_fields: SearchFields::Label,
+            navigation: None,
             #[cfg(feature = "fuzzy")]
             matcher: frizbee::Matcher::new("", &frizbee::Config::default()),
         }
@@ -83,6 +122,14 @@ impl State {
 
     pub fn count(&self) -> usize {
         self.selected.iter().filter(|v| **v).count()
+    }
+
+    pub fn vim_enabled(&self) -> bool {
+        self.vim_navigation && self.search == SearchMode::Disabled
+    }
+
+    pub fn pages_enabled(&self) -> bool {
+        self.page_navigation && self.navigation.is_some_and(|view| !view.effective_inline)
     }
 
     pub fn constraint_error(&self) -> Option<String> {
@@ -97,30 +144,85 @@ impl State {
     }
 
     fn filter<T>(&mut self, items: &[Item<T>]) {
+        self.navigation = None;
         self.visible.clear();
         if self.query.is_empty() {
             self.visible.extend(0..items.len());
         } else {
-            match self.search {
-                SearchMode::Disabled => self.visible.extend(0..items.len()),
-                SearchMode::Typeahead => {
-                    let query = self.query.to_lowercase();
-                    self.visible
-                        .extend(items.iter().enumerate().filter_map(|(i, item)| {
-                            item.label.to_lowercase().contains(&query).then_some(i)
-                        }));
+            if self.search_fields != SearchFields::Label && self.search != SearchMode::Disabled {
+                let mut candidates = Vec::new();
+                for (index, item) in items.iter().enumerate() {
+                    if self.search_fields.label() {
+                        candidates.push((index, crate::layout::clean(&item.label)));
+                    }
+                    if let Some(description) =
+                        crate::layout::description::normalized(item.description.as_deref())
+                    {
+                        candidates.push((index, description));
+                    }
                 }
-                #[cfg(feature = "fuzzy")]
-                SearchMode::Fuzzy => {
-                    // Frizbee's default ranks by score then original index, keeping ties predictable.
-                    self.matcher.set_pattern(self.query.as_str());
-                    let labels: Vec<_> = items.iter().map(|i| i.label.as_str()).collect();
-                    self.visible.extend(
-                        self.matcher
-                            .match_list(&labels)
+                match self.search {
+                    SearchMode::Typeahead => {
+                        let query = self.query.to_lowercase();
+                        let mut matched = vec![false; items.len()];
+                        for (index, text) in candidates {
+                            matched[index] |= text.to_lowercase().contains(&query);
+                        }
+                        self.visible.extend(
+                            matched
+                                .into_iter()
+                                .enumerate()
+                                .filter_map(|(i, matched)| matched.then_some(i)),
+                        );
+                    }
+                    #[cfg(feature = "fuzzy")]
+                    SearchMode::Fuzzy => {
+                        self.matcher.set_pattern(self.query.as_str());
+                        let texts: Vec<_> =
+                            candidates.iter().map(|(_, text)| text.as_str()).collect();
+                        let mut scores: Vec<Option<u16>> = vec![None; items.len()];
+                        for found in self.matcher.match_list(&texts) {
+                            let owner = candidates[found.index as usize].0;
+                            scores[owner] = Some(
+                                scores[owner].map_or(found.score, |score| score.max(found.score)),
+                            );
+                        }
+                        let mut ranked: Vec<_> = scores
                             .into_iter()
-                            .map(|m| m.index as usize),
-                    );
+                            .enumerate()
+                            .filter_map(|(index, score)| score.map(|score| (index, score)))
+                            .collect();
+                        // Aggregate before sorting so multiple matching fields never duplicate or reorder ties.
+                        ranked.sort_unstable_by(|(left, a), (right, b)| {
+                            b.cmp(a).then_with(|| left.cmp(right))
+                        });
+                        self.visible
+                            .extend(ranked.into_iter().map(|(index, _)| index));
+                    }
+                    SearchMode::Disabled => unreachable!(),
+                }
+            } else {
+                match self.search {
+                    SearchMode::Disabled => self.visible.extend(0..items.len()),
+                    SearchMode::Typeahead => {
+                        let query = self.query.to_lowercase();
+                        self.visible
+                            .extend(items.iter().enumerate().filter_map(|(i, item)| {
+                                item.label.to_lowercase().contains(&query).then_some(i)
+                            }));
+                    }
+                    #[cfg(feature = "fuzzy")]
+                    SearchMode::Fuzzy => {
+                        // Frizbee's default ranks by score then original index, keeping ties predictable.
+                        self.matcher.set_pattern(self.query.as_str());
+                        let labels: Vec<_> = items.iter().map(|i| i.label.as_str()).collect();
+                        self.visible.extend(
+                            self.matcher
+                                .match_list(&labels)
+                                .into_iter()
+                                .map(|m| m.index as usize),
+                        );
+                    }
                 }
             }
         }
@@ -130,6 +232,7 @@ impl State {
     }
 
     pub fn apply<T>(&mut self, action: Action, items: &[Item<T>]) -> Outcome {
+        let previous_active = self.active;
         self.feedback = None;
         match action {
             Action::Cancel => return Outcome::Cancel,
@@ -157,6 +260,17 @@ impl State {
                 self.active = Some(self.visible[next]);
                 if let Some(confirmation) = &mut self.confirmation {
                     confirmation.interacted = true;
+                }
+            }
+            Action::Page(direction) if self.pages_enabled() => {
+                let view = self.navigation.unwrap();
+                let target = if direction < 0 {
+                    view.page_up
+                } else {
+                    view.page_down
+                };
+                if let Some(target) = target.filter(|index| self.visible.contains(index)) {
+                    self.active = Some(target);
                 }
             }
             Action::Toggle => {
@@ -194,6 +308,9 @@ impl State {
             }
             _ => {}
         }
+        if self.active != previous_active {
+            self.navigation = None;
+        }
         if self.multiple && self.count() > self.max {
             self.feedback = self.constraint_error();
         }
@@ -221,7 +338,7 @@ pub(crate) fn validate_shortcuts(
             .any(|(other, _)| other.eq_ignore_ascii_case(&key))
         {
             return Err(Error::Configuration(format!(
-                "shortcut '{key}' is duplicated; shortcut keys are case-insensitive"
+                "shortcut '{key}' is duplicated; remove or change one binding (keys are case-insensitive)"
             )));
         }
     }

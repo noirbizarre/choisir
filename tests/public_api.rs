@@ -26,6 +26,61 @@ impl Theme for CustomTheme {}
 struct OwnedValue;
 
 #[test]
+fn advanced_selection_builders_keep_owned_values_unconstrained_and_features_independent() {
+    use choisir::{SearchFields, SelectItem};
+    let _ = Select::new()
+        .choice(
+            SelectItem::new(OwnedValue, "Same")
+                .with_description("Detail")
+                .shortcut('d'),
+        )
+        .choices([SelectItem::new(OwnedValue, "Same")])
+        .item_with_shortcut(OwnedValue, "Other", 'o')
+        .vim_navigation(true)
+        .page_navigation(true);
+    let _ = Select::new()
+        .items::<&str>([(OwnedValue, "Original tuple API")])
+        .search_fields(SearchFields::Description);
+    let _ = MultiSelect::new()
+        .item(OwnedValue, "Item")
+        .vim_navigation(true)
+        .page_navigation(true)
+        .search_fields(SearchFields::LabelAndDescription)
+        .search(SearchMode::Typeahead);
+    assert_eq!(SearchFields::default(), SearchFields::Label);
+}
+
+#[test]
+fn associated_shortcut_conflicts_fail_before_any_terminal_interaction() {
+    for widget in [
+        Select::new()
+            .item_with_shortcut(OwnedValue, "One", 'd')
+            .item_with_shortcut(OwnedValue, "Two", 'D'),
+        Select::new()
+            .item_with_shortcut(OwnedValue, "One", 'd')
+            .shortcuts(&[('D', 0)]),
+        Select::new().item_with_shortcut(OwnedValue, "One", ' '),
+        Select::new().item_with_shortcut(OwnedValue, "One", '\t'),
+        Select::new().item_with_shortcut(OwnedValue, "One", 'é'),
+        Select::new()
+            .item_with_shortcut(OwnedValue, "One", 'd')
+            .search(SearchMode::Typeahead),
+        Select::new()
+            .item_with_shortcut(OwnedValue, "One", 'J')
+            .vim_navigation(true),
+        Select::new()
+            .item(OwnedValue, "One")
+            .shortcuts(&[('k', 0)])
+            .vim_navigation(true),
+    ] {
+        assert!(matches!(
+            widget.interact_on_opt(&console::Term::stdout()),
+            Err(Error::Configuration(_))
+        ));
+    }
+}
+
+#[test]
 fn input_constraints_and_optional_counters_are_available_without_regex() {
     use choisir::{ContextPosition, CounterPosition, Input, PromptLayout};
     let _ = Input::new()

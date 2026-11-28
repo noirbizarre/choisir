@@ -33,6 +33,7 @@ pub(crate) fn decode_input(key: Key) -> InputAction {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Move(isize),
+    Page(isize),
     Confirm,
     Choose(usize),
     Cancel,
@@ -58,6 +59,10 @@ pub(crate) fn decode_for_state(key: Key, state: &crate::state::State) -> Action 
         }
     }
     match key {
+        Key::Char('j') if state.vim_enabled() => Action::Move(1),
+        Key::Char('k') if state.vim_enabled() => Action::Move(-1),
+        Key::PageUp if state.pages_enabled() => Action::Page(-1),
+        Key::PageDown if state.pages_enabled() => Action::Page(1),
         Key::ArrowLeft if state.inline => Action::Move(-1),
         Key::ArrowRight if state.inline => Action::Move(1),
         Key::Char(c) if !state.multiple && state.search == SearchMode::Disabled => state

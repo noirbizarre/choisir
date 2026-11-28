@@ -624,6 +624,119 @@ fn final_multi_summaries_follow_original_order() {
 }
 
 struct BrokenTheme;
+
+#[test]
+fn vim_keys_are_opt_in_and_never_steal_search_text_even_from_an_empty_query() {
+    for multiple in [false, true] {
+        let mut s = state(multiple);
+        s.search = SearchMode::Disabled;
+        assert_eq!(
+            crate::keyboard::decode_for_state(Key::Char('j'), &s),
+            Action::Ignore
+        );
+        s.vim_navigation = true;
+        assert_eq!(
+            crate::keyboard::decode_for_state(Key::Char('j'), &s),
+            Action::Move(1)
+        );
+        assert_eq!(
+            crate::keyboard::decode_for_state(Key::Char('k'), &s),
+            Action::Move(-1)
+        );
+        for query in ["", "already"] {
+            s.query = query.into();
+            s.search = SearchMode::Typeahead;
+            assert_eq!(
+                crate::keyboard::decode_for_state(Key::Char('j'), &s),
+                Action::Text('j')
+            );
+            assert_eq!(
+                crate::keyboard::decode_for_state(Key::Char('k'), &s),
+                Action::Text('k')
+            );
+            assert_eq!(
+                crate::keyboard::decode_for_state(Key::Tab, &s),
+                Action::Ignore
+            );
+            assert_eq!(
+                crate::keyboard::decode_for_state(Key::Char('\t'), &s),
+                Action::Ignore
+            );
+        }
+    }
+}
+
+#[test]
+fn searching_configured_fields_uses_whole_queries_and_preserves_hidden_selection_identity() {
+    use crate::SearchFields;
+    let mut options = items();
+    options[0].description = Some("  Secret 界 e\u{301}  ".into());
+    options[0].label = "Secret".into();
+    options[1].description = Some("\x1b[31mSecret\x1b[0m".into());
+    options[2].description = Some("Alpha".into());
+    for fields in [SearchFields::Description, SearchFields::LabelAndDescription] {
+        let mut s = State::new(&options, SearchMode::Typeahead, true, 0, options.len(), 1);
+        s.search_fields = fields;
+        s.selected[2] = true;
+        for c in "secret".chars() {
+            s.apply(Action::Text(c), &options);
+        }
+        assert_eq!(s.visible, [0, 1]);
+        assert_eq!(s.active, Some(1));
+        assert!(s.selected[2]);
+        s.apply(Action::Escape, &options);
+        assert_eq!(s.visible, [0, 1, 2, 3]);
+        for c in "AlphaSecret".chars() {
+            s.apply(Action::Text(c), &options);
+        }
+        assert!(s.visible.is_empty());
+    }
+    options[0].label = "\x1b[31mOnly\x1b[0m".into();
+    for fields in [SearchFields::Label, SearchFields::LabelAndDescription] {
+        let mut s = State::new(&options, SearchMode::Typeahead, false, 0, options.len(), 0);
+        s.search_fields = fields;
+        for c in "31m".chars() {
+            s.apply(Action::Text(c), &options);
+        }
+        assert_eq!(s.visible.contains(&0), fields == SearchFields::Label);
+    }
+}
+
+#[cfg(feature = "fuzzy")]
+#[test]
+fn fuzzy_field_scores_choose_the_best_match_and_break_ties_by_original_item_order() {
+    use crate::SearchFields;
+    let mut options = items();
+    options[0].label = "abc".into();
+    options[0].description = Some("abc".into());
+    options[1].label = "unrelated".into();
+    options[1].description = Some("abc".into());
+    options[2].label = "abc".into();
+    options[2].description = Some("unrelated".into());
+    options[3].label = "qqqqqq".into();
+    let mut s = State::new(&options, SearchMode::Fuzzy, true, 0, options.len(), 1);
+    s.search_fields = SearchFields::LabelAndDescription;
+    s.vim_navigation = true;
+    s.selected[3] = true;
+    for c in "abc".chars() {
+        s.apply(Action::Text(c), &options);
+    }
+    assert_eq!(s.visible, [0, 1, 2]);
+    assert_eq!(s.active, Some(1));
+    assert!(s.selected[3]);
+    assert_eq!(
+        crate::keyboard::decode_for_state(Key::Char('j'), &s),
+        Action::Text('j')
+    );
+    s.apply(Action::Escape, &options);
+    s.search_fields = SearchFields::Description;
+    for item in &mut options {
+        item.description = None;
+    }
+    s.apply(Action::Text('x'), &options);
+    assert!(s.visible.is_empty() && s.active.is_none());
+    assert!(s.selected[3]);
+}
 impl Theme for BrokenTheme {
     fn format_select_prompt(&self, _: &mut dyn std::fmt::Write, _: &str) -> std::fmt::Result {
         Err(std::fmt::Error)

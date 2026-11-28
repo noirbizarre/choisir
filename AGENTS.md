@@ -23,7 +23,7 @@ checks is a comment, and it will be violated.
 5. **Confirm returns bool and respects Dialoguer-style builders** — enforced by `src/confirm.rs` and public API tests.
 6. **Prompt context is separately styled, omitted from summaries and physically cleared** — enforced by
    `src/layout/tests.rs` and session transcript tests in `src/interaction.rs`.
-7. **Descriptions retain option identity, stay independent of label styling and do not affect search/summaries** —
+7. **Descriptions retain identity/independent styling, are searched only by opt-in and never enter summaries** —
    enforced by `src/layout/description_tests.rs` and widget extraction tests.
 8. **Input ghosts stay outside the draft, defaults retain their typed value and editing preserves graphemes** —
    enforced by `src/input/tests.rs` and `tests/public_api.rs`.
@@ -31,6 +31,8 @@ checks is a comment, and it will be violated.
    enforced by the operation-based session tests in `src/input/tests.rs`.
 10. **Input constraints validate original values on Enter; live counters count graphemes without running validators** —
     enforced by `src/input/tests.rs` and `tests/public_api.rs`; regex APIs/tests are feature-gated.
+11. **Associated shortcuts follow owned definitions; page navigation and field search preserve original identities** —
+    enforced by widget extraction, keyboard, renderer and session tests.
 
 ## Layout
 

@@ -81,13 +81,14 @@ were included. Run `mise run example multi_select_invert`.
 
 | Mode | Behavior |
 | --- | --- |
-| `SearchMode::Disabled` | Default; printable text is ignored unless bound to a choice shortcut. |
+| `SearchMode::Disabled` | Default; printable text is ignored unless bound to an enabled navigation key or choice shortcut. |
 | `SearchMode::Typeahead` | Case-insensitive contiguous substring matching, input order. |
 | `SearchMode::Fuzzy` | Requires `fuzzy`; Frizbee ranks matches by score, ties use input order. |
 
-Text immediately edits the query; there is no activation key or query-language syntax. Labels are searched;
+Text immediately edits the query; there is no activation key or query-language syntax. Labels are searched by default;
 matched text is highlighted in yellow, with no separate search field.
-Descriptions are contextual information only. Clearing a query restores input order. Filtering never discards
+Descriptions remain contextual unless explicitly enabled for search. Clearing a query restores input order.
+Filtering never discards
 checked state. The highlighted original item stays highlighted if still present in the results.
 
 **Typeahead:** filter destinations with a contiguous query, edit it with Backspace, and navigate before accepting.
@@ -99,6 +100,26 @@ Run `mise run example select_typeahead`.
 Run `mise run example select_fuzzy` (the task enables the optional `fuzzy` feature).
 
 ![Noncontiguous fuzzy matching and accepted command](docs/assets/select-fuzzy.gif)
+
+Choose fields independently of the algorithm and description layout:
+
+```rust
+use choisir::{SearchFields, SearchMode, Select};
+
+let menu = Select::new().with_prompt("Service")
+    .item_with_description(1, "API", "Public HTTP endpoint")
+    .item_with_description(2, "Cache", "Redis storage")
+    .search(SearchMode::Typeahead)
+    .search_fields(SearchFields::LabelAndDescription);
+```
+
+`SearchFields::Label` is the default; `Description` searches descriptions alone, and `LabelAndDescription`
+matches the whole query independently against either field. There is no concatenation or cross-field token syntax.
+Opt-in scopes search sanitized labels and normalized, trimmed descriptions, matching displayed content;
+Label retains historical original-label matching. Missing/empty descriptions contribute no candidate.
+Fuzzy search uses each item's best field score, with original input order breaking ties, and never duplicates an item.
+Matching searchable fields are highlighted in yellow; descriptions retain their independent base style.
+Summaries always use labels only. Run `mise run example select_search_fields`.
 
 ### Keyboard
 
@@ -113,9 +134,34 @@ Run `mise run example select_fuzzy` (the task enables the optional `fuzzy` featu
 | Ctrl+C | Cancel | Cancel |
 | Space | Query text when searching | Toggle highlighted item |
 | Ctrl+A / Home | Ignored | Invert **all** items, including hidden results |
+| j / k | Next/previous with `.vim_navigation(true)` and search disabled | Same |
+| PageUp / PageDown | Clamped viewport-sized jumps with `.page_navigation(true)` in vertical layouts | Same |
 
 Home is an inversion alias because console reports Ctrl+A as Home on Unix. Tab/Ctrl+I has no binding.
 MultiSelect reserves Space for selection, so its search query cannot contain spaces.
+
+#### Optional navigation
+
+`.vim_navigation(true)` enables lowercase `j` (next/down) and `k` (previous/up). With typeahead or fuzzy search,
+they remain query text, including when starting an empty query; Vim hints are then omitted. Uppercase J/K are not
+navigation aliases. Shortcut keys conflicting with effective Vim bindings are rejected before interaction.
+
+`.page_navigation(true)` enables PageUp/PageDown independently of Vim or search. Jumps use the **actual option-body
+row budget** after help/counters/hints are fitted, accounting for descriptions and multiline item themes. They move
+focus through approximately one screen of neighboring options and stop at the first/last result; arrows still wrap.
+Oversized items allow at least one-item progress. These are focus jumps in the existing active-anchored viewport,
+not persistent page boundaries. Actual horizontal inline layouts ignore paging; vertical fallbacks enable it.
+
+Each successful redraw refreshes page targets, including after filtering and resize. Paging never toggles checks;
+hidden selections persist, and MultiSelect results remain in original input order. Additional navigation hints wrap
+when needed and yield space to options in tiny terminals.
+
+```bash
+mise run example select_vim
+mise run example multi_select_pages
+```
+
+![Vim keys, paging with hidden selections, and label/description search](docs/assets/advanced-selection.gif)
 
 ### Constraints and cancellation
 
@@ -181,7 +227,8 @@ plain Below descriptions as well as its existing heading policy. Empty or saniti
 separator or extra row, and untrusted description/separator content is sanitized before styling.
 
 Descriptions stay dim for focused/unfocused and checked/unchecked rows without recoloring labels or yellow
-search matches. **Search and accepted summaries use labels only**. Duplicate labels can carry different
+search matches. **Search uses labels by default; accepted summaries always use labels only**.
+Duplicate labels can carry different
 descriptions and values, and defaults/selections retain original input identity and result order.
 
 `DescriptionPosition::Inline` differs from `Select::inline()`, which requests horizontal choices.
@@ -477,6 +524,38 @@ immediate confirmation. Shortcuts require disabled search and unique printable A
 Nonempty descriptions in either description position, multiline item themes or insufficient width fall back
 to the vertical layout.
 These general-purpose inline choices use the select-item theme hook; Confirm uses its own confirmation hooks.
+
+### Item-associated shortcuts
+
+`SelectItem<T>` owns a value, label, optional description and shortcut. Filter or reorder complete definitions
+before insertion; choisir resolves their indices so an omitted option cannot shift another item's key:
+
+```rust
+use choisir::{Select, SelectItem};
+
+enum Action { Skip, Absorb, Diff }
+let writable = false;
+let choices = [
+    Some(SelectItem::new(Action::Skip, "Skip").shortcut('s')),
+    writable.then(|| SelectItem::new(Action::Absorb, "Absorb").shortcut('a')),
+    Some(SelectItem::new(Action::Diff, "Diff").with_description("Inspect changes").shortcut('d')),
+].into_iter().flatten();
+let menu = Select::new().choices(choices).default(0);
+```
+
+Use `.choice(definition)` for one complete item, or `.item_with_shortcut(value, label, key)` for convenience.
+Values require no `Clone`, `Display` or `Eq`. Existing `.item(...)`, tuple `.items(...)` and positional
+`.shortcuts(&[(key, index)])` remain available; defaults still refer to the **final supplied input order**.
+
+Keys are case-insensitive printable ASCII excluding Space, require disabled search and accept immediately
+without Enter. Associated keys are merged in insertion order before positional keys; repeating `.shortcuts(...)`
+replaces only positional bindings. Duplicate keys across either source are errors, even for the same target;
+different aliases for one target are allowed. Effective j/J/k/K conflicts are errors when Vim navigation is enabled.
+Hints show the effective bindings. MultiSelect does not acquire immediate-submit shortcuts.
+
+Run `mise run example select_item_shortcuts`: when Absorb is omitted, `a` has no action and `d`/`D` still chooses Diff.
+
+![Associated shortcuts retain their actions after conditional omission](docs/assets/item-shortcuts.gif)
 
 ### Dialoguer themes and terminals
 

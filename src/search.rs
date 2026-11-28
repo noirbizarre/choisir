@@ -1,11 +1,39 @@
 use crate::SearchMode;
 
-// Build one matcher per frame, then reuse it only for labels inside the viewport.
+// Build one matcher per frame, then reuse it for searchable fields in the bounded viewport.
 pub(crate) struct Matches {
     mode: SearchMode,
     query: String,
     #[cfg(feature = "fuzzy")]
     fuzzy: Option<frizbee::Matcher>,
+}
+
+pub(crate) fn highlight(label: &str, indices: &[usize], style: &console::Style) -> String {
+    let mut output = String::new();
+    let mut start = 0;
+    let mut matched = false;
+    for (index, character) in label.char_indices() {
+        // Frizbee may identify UTF-8 continuation bytes: highlight their entire character.
+        let next = indices
+            .iter()
+            .any(|&i| (index..index + character.len_utf8()).contains(&i));
+        if next != matched {
+            let part = &label[start..index];
+            if matched {
+                output.push_str(&style.apply_to(part).to_string());
+            } else {
+                output.push_str(part);
+            }
+            start = index;
+            matched = next;
+        }
+    }
+    if matched {
+        output.push_str(&style.apply_to(&label[start..]).to_string());
+    } else {
+        output.push_str(&label[start..]);
+    }
+    output
 }
 
 impl Matches {

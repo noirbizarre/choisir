@@ -18,7 +18,8 @@
 //! For selections, Up/Down wrap; Enter confirms. Escape clears a query, then cancels; Ctrl+C cancels.
 //! MultiSelect reserves Space for toggling and Ctrl+A for global inversion (Home is
 //! an alias because console cannot distinguish them on Unix). Tab/Ctrl+I is ignored.
-//! Search matches labels only. MultiSelect cannot insert spaces into its query.
+//! Search matches labels by default; [`SearchFields`] opts into descriptions or both fields.
+//! MultiSelect cannot insert spaces into its query.
 //! Matches are highlighted in yellow; the query has no separate input row.
 //! MultiSelect hides its counter by default; use [`MultiSelect::counter`] to place
 //! it beside the prompt or before footer keybindings. Constraint errors remain visible.
@@ -32,6 +33,11 @@
 //! [`Select::inline`] renders small choice sets beside the question with Left/Right
 //! navigation. [`Select::shortcuts`] binds ASCII keys to immediately confirm original
 //! item indices when search is disabled (for example, Y/N for a `Select<bool>`).
+//! [`SelectItem`] definitions keep keys attached through application-side omission/reordering;
+//! [`Select::choices`] resolves indices and validates their combination with positional bindings.
+//! Optional j/k navigation is effective only without search. PageUp/PageDown can make
+//! clamped focus jumps using the rendered option-row budget, independently of Vim/search.
+//! Filtering and paging retain hidden checks and original-order MultiSelect results.
 //!
 //! All four widgets accept `with_help` and `layout` with [`PromptLayout`]. Help is
 //! dimmed on the question line by default; [`ContextPosition`] moves or hides help,
@@ -40,7 +46,8 @@
 //! [`PromptLayout::legacy`] provides above-question help and truncating headings.
 //! Structured option descriptions use [`DescriptionPosition`] in the same layout:
 //! Below by default, or Inline with label-first ellipsis. Descriptions are dimmed,
-//! excluded from search and accepted summaries, and attached to original option identity.
+//! excluded from search by default and always omitted from accepted summaries.
+//! Opt-in description matches are highlighted without changing original option identity.
 //!
 //! [`Input`] parses typed values with [`std::str::FromStr`], with no Clone or Display bound.
 //! Only configuring a typed default or value bound requires ToString. Its dim ghost preview stays outside
@@ -80,8 +87,8 @@ pub use layout::{
     InputPosition, PromptLayout,
 };
 pub use render::CounterPosition;
-pub use state::SearchMode;
-pub use widgets::{MultiSelect, Select};
+pub use state::{SearchFields, SearchMode};
+pub use widgets::{MultiSelect, Select, SelectItem};
 
 #[cfg(test)]
 mod tests;

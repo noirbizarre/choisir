@@ -1,5 +1,5 @@
 use crate::{
-    CounterPosition, Error, PromptLayout, Result, SearchMode, interaction,
+    CounterPosition, Error, PromptLayout, Result, SearchFields, SearchMode, interaction,
     layout::PromptMetadata,
     render::RenderContext,
     state::{Item, State, validate, validate_shortcuts},
@@ -7,6 +7,9 @@ use crate::{
 };
 use console::Term;
 use dialoguer::theme::Theme;
+
+mod item;
+pub use item::SelectItem;
 
 struct Options<'a, T> {
     items: Vec<Item<T>>,
@@ -21,6 +24,10 @@ struct Options<'a, T> {
     counter: CounterPosition,
     inline: bool,
     shortcuts: Vec<(char, usize)>,
+    item_shortcuts: Vec<(char, usize)>,
+    vim_navigation: bool,
+    page_navigation: bool,
+    search_fields: SearchFields,
 }
 
 impl<T> Default for Options<'_, T> {
@@ -38,7 +45,59 @@ impl<T> Default for Options<'_, T> {
             counter: CounterPosition::None,
             inline: false,
             shortcuts: Vec::new(),
+            item_shortcuts: Vec::new(),
+            vim_navigation: false,
+            page_navigation: false,
+            search_fields: SearchFields::Label,
         }
+    }
+}
+
+impl<T> Options<'_, T> {
+    fn state(&mut self, multiple: bool) -> Result<State> {
+        for &i in &self.defaults {
+            if let Some(item) = self.items.get_mut(i) {
+                item.selected = true;
+            }
+        }
+        validate(
+            &self.items,
+            self.default,
+            &self.defaults,
+            self.min,
+            self.max,
+        )?;
+        let shortcuts: Vec<_> = self
+            .item_shortcuts
+            .iter()
+            .chain(&self.shortcuts)
+            .copied()
+            .collect();
+        validate_shortcuts(self.items.len(), self.search, &shortcuts)?;
+        if self.vim_navigation
+            && self.search == SearchMode::Disabled
+            && let Some((key, _)) = shortcuts
+                .iter()
+                .find(|(key, _)| matches!(key.to_ascii_lowercase(), 'j' | 'k'))
+        {
+            return Err(Error::Configuration(format!(
+                "shortcut '{key}' conflicts with Vim navigation; change the key or disable Vim navigation"
+            )));
+        }
+        let mut state = State::new(
+            &self.items,
+            self.search,
+            multiple,
+            self.min,
+            self.max.min(self.items.len()),
+            self.default,
+        );
+        state.inline = self.inline;
+        state.shortcuts = shortcuts;
+        state.vim_navigation = self.vim_navigation;
+        state.page_navigation = self.page_navigation;
+        state.search_fields = self.search_fields;
+        Ok(state)
     }
 }
 
@@ -113,7 +172,7 @@ macro_rules! shared {
                 });
                 self
             }
-            /// Add an option with contextual description (not searched).
+            /// Add an option with contextual description (not searched by default).
             /// Placement, style and separator are controlled by [`PromptLayout`].
             /// Descriptions are omitted from accepted summaries.
             pub fn item_with_description(
@@ -146,6 +205,24 @@ macro_rules! shared {
                 self.options.search = search;
                 self
             }
+            /// Choose searchable option fields independently of the search algorithm and description layout.
+            /// The whole query matches either enabled field; summaries always use labels only.
+            pub fn search_fields(mut self, fields: SearchFields) -> Self {
+                self.options.search_fields = fields;
+                self
+            }
+            /// Enable lowercase j/k navigation with search disabled (default: false).
+            /// With search enabled, j/k remain query text; conflicting shortcuts are configuration errors.
+            pub fn vim_navigation(mut self, enabled: bool) -> Self {
+                self.options.vim_navigation = enabled;
+                self
+            }
+            /// Enable clamped PageUp/PageDown jumps by the rendered option-body row budget (default: false).
+            /// Description/theme rows count toward page size. Actual horizontal inline layouts ignore paging.
+            pub fn page_navigation(mut self, enabled: bool) -> Self {
+                self.options.page_navigation = enabled;
+                self
+            }
             /// Interact on stderr. Cancellation returns Error::Cancelled.
             ///
             /// # Errors
@@ -171,25 +248,9 @@ macro_rules! shared {
             ///
             /// # Errors
             /// Rejects empty lists, invalid defaults/bounds, nonterminals and I/O/theme failures.
-            pub fn interact_on_opt(mut self, term: &Term) -> Result<Option<$output>> {
-                for &i in &self.options.defaults {
-                    if let Some(item) = self.options.items.get_mut(i) {
-                        item.selected = true;
-                    }
-                }
-                let o = self.options;
-                validate(&o.items, o.default, &o.defaults, o.min, o.max)?;
-                validate_shortcuts(o.items.len(), o.search, &o.shortcuts)?;
-                let mut state = State::new(
-                    &o.items,
-                    o.search,
-                    $multiple,
-                    o.min,
-                    o.max.min(o.items.len()),
-                    o.default,
-                );
-                state.inline = o.inline;
-                state.shortcuts = o.shortcuts;
+            pub fn interact_on_opt(self, term: &Term) -> Result<Option<$output>> {
+                let mut o = self.options;
+                let mut state = o.state($multiple)?;
                 let context = RenderContext {
                     prompt: &o.prompt,
                     layout: &o.layout,
@@ -208,6 +269,36 @@ shared!(Select, T, false);
 shared!(MultiSelect, Vec<T>, true);
 
 impl<T> Select<'_, T> {
+    /// Append a complete owned item definition. Its shortcut resolves to its insertion index automatically.
+    pub fn choice(mut self, item: SelectItem<T>) -> Self {
+        // Builders only append: future internal item removal/reordering must regenerate these associations.
+        if let Some(key) = item.shortcut {
+            self.options
+                .item_shortcuts
+                .push((key, self.options.items.len()));
+        }
+        self.options.items.push(Item {
+            value: item.value,
+            label: item.label,
+            description: item.description,
+            selected: false,
+        });
+        self
+    }
+
+    /// Append complete definitions in iterator order, after any application-side filtering/reordering.
+    pub fn choices(mut self, items: impl IntoIterator<Item = SelectItem<T>>) -> Self {
+        for item in items {
+            self = self.choice(item);
+        }
+        self
+    }
+
+    /// Append an owned value/label with a case-insensitive immediate-submit shortcut.
+    pub fn item_with_shortcut(self, value: T, label: impl Into<String>, key: char) -> Self {
+        self.choice(SelectItem::new(value, label).shortcut(key))
+    }
+
     /// Render a small set of choices as inline buttons beside the question.
     /// Left/Right and Up/Down navigate; Enter confirms. Nonempty descriptions (even
     /// with `DescriptionPosition::Inline`), multiline
@@ -221,6 +312,7 @@ impl<T> Select<'_, T> {
     /// Bind case-insensitive ASCII keys to original item indices for immediate confirmation.
     /// Search must be disabled. Keys must be printable, non-whitespace and unique
     /// ignoring case. Invalid bindings produce a configuration error on interaction.
+    /// Replaces positional bindings only; item-associated bindings remain and duplicate keys are errors.
     ///
     /// ```no_run
     /// let answer = choisir::Select::new().with_prompt("Continue?")
@@ -292,6 +384,165 @@ mod tests {
     use console::Key;
 
     struct Token(u32);
+
+    #[test]
+    fn item_shortcuts_follow_conditionally_omitted_and_reordered_owned_definitions() {
+        for writable in [false, true] {
+            for reversed in [false, true] {
+                for key in ['d', 'D'] {
+                    let mut definitions = vec![
+                        SelectItem::new(Token(1), "Same")
+                            .with_description("Skip")
+                            .shortcut('s'),
+                    ];
+                    if writable {
+                        definitions.push(
+                            SelectItem::new(Token(2), "Same")
+                                .with_description("Absorb")
+                                .shortcut('a'),
+                        );
+                    }
+                    definitions.push(
+                        SelectItem::new(Token(3), "Same")
+                            .with_description("Diff")
+                            .shortcut('d'),
+                    );
+                    if reversed {
+                        definitions.reverse();
+                    }
+                    let mut o = Select::new().choices(definitions).options;
+                    let mut state = o.state(false).unwrap();
+                    assert_eq!(state.shortcuts.iter().any(|(key, _)| *key == 'a'), writable);
+                    assert_eq!(
+                        crate::keyboard::decode_for_state(Key::Char('a'), &state),
+                        if writable {
+                            crate::keyboard::Action::Choose(1)
+                        } else {
+                            crate::keyboard::Action::Ignore
+                        }
+                    );
+                    let context = RenderContext {
+                        prompt: &o.prompt,
+                        layout: &o.layout,
+                        theme: o.theme,
+                        counter: o.counter,
+                    };
+                    let mut reads = 0;
+                    assert!(
+                        interaction::drive(
+                            &o.items,
+                            &mut state,
+                            || {
+                                reads += 1;
+                                Ok(Key::Char(key))
+                            },
+                            |state| {
+                                let text = crate::render::frame_configured(
+                                    &o.items, state, &context, 24, 120,
+                                )?
+                                .join("\n");
+                                assert!(text.contains('D'));
+                                Ok(())
+                            }
+                        )
+                        .unwrap()
+                    );
+                    assert_eq!(reads, 1);
+                    assert_eq!(Select::extract(o.items, &state).0, 3);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn associated_and_positional_keys_merge_without_silently_replacing_each_other() {
+        let mut o = Select::new()
+            .item_with_shortcut(Token(1), "One", 'o')
+            .item(Token(2), "Two")
+            .shortcuts(&[('x', 0)])
+            .shortcuts(&[('t', 1), ('y', 0)])
+            .options;
+        let state = o.state(false).unwrap();
+        assert_eq!(state.shortcuts, [('o', 0), ('t', 1), ('y', 0)]);
+        assert_eq!(state.active, Some(0));
+        let mut default = Select::new()
+            .item_with_shortcut(Token(1), "Skip", 's')
+            .item_with_shortcut(Token(3), "Diff", 'd')
+            .default(1)
+            .options;
+        let mut state = default.state(false).unwrap();
+        assert!(
+            interaction::drive(&default.items, &mut state, || Ok(Key::Enter), |_| Ok(())).unwrap()
+        );
+        assert_eq!(Select::extract(default.items, &state).0, 3);
+        let mut cancel = Select::new()
+            .item_with_shortcut(Token(1), "Skip", 's')
+            .options;
+        let mut state = cancel.state(false).unwrap();
+        assert!(
+            !interaction::drive(&cancel.items, &mut state, || Ok(Key::Escape), |_| Ok(())).unwrap()
+        );
+    }
+
+    #[test]
+    fn paging_and_description_search_keep_hidden_checks_and_original_owned_result_order() {
+        let mut o = MultiSelect::new()
+            .page_navigation(true)
+            .search(SearchMode::Typeahead)
+            .search_fields(SearchFields::Description)
+            .layout(PromptLayout {
+                keybindings_position: crate::ContextPosition::Hidden,
+                ..Default::default()
+            })
+            .options;
+        for index in 0..20 {
+            o.items.push(Item {
+                value: Token(index),
+                label: "Same".into(),
+                description: Some(format!("detail-{index:02}")),
+                selected: false,
+            });
+        }
+        let mut state = o.state(true).unwrap();
+        let context = RenderContext {
+            prompt: &o.prompt,
+            layout: &o.layout,
+            theme: o.theme,
+            counter: o.counter,
+        };
+        let mut keys = [
+            Key::Char(' '),
+            Key::PageDown,
+            Key::Char(' '),
+            Key::Char('1'),
+            Key::Char('9'),
+            Key::Char(' '),
+            Key::Escape,
+            Key::Enter,
+        ]
+        .into_iter();
+        assert!(
+            interaction::drive(
+                &o.items,
+                &mut state,
+                || Ok(keys.next().unwrap()),
+                |state| {
+                    let frame =
+                        crate::render::frame_with_navigation(&o.items, state, &context, 7, 90)?;
+                    state.navigation = Some(frame.navigation);
+                    Ok(())
+                }
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            MultiSelect::extract(o.items, &state)
+                .into_iter()
+                .map(|value| value.0)
+                .collect::<Vec<_>>(),
+            [0, 2, 19]
+        );
+    }
 
     #[test]
     fn both_widgets_default_to_the_minimal_selection_theme() {

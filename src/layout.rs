@@ -213,6 +213,16 @@ pub(crate) fn isolated(text: &str) -> String {
     format!("\x1b[m{}\x1b[m", text.replace("\x1b[0m", "\x1b[m"))
 }
 
+pub(crate) fn styled_text(style: &Style, text: &str) -> String {
+    let empty = style.apply_to("").to_string();
+    let Some(prefix) = empty.strip_suffix("\x1b[0m") else {
+        return text.into();
+    };
+    // Restore the base after match resets, without crossing explicitly isolated context boundaries.
+    let text = text.replace("\x1b[0m", &format!("\x1b[0m{prefix}"));
+    style.apply_to(text).to_string()
+}
+
 pub(crate) fn plain_boundaries(text: String) -> String {
     // NO_COLOR output should stay plain when only our inert isolation boundaries remain.
     if console::AnsiCodeIterator::new(&text).any(|(part, ansi)| ansi && part != "\x1b[m") {
