@@ -290,6 +290,9 @@ mise exec -- cargo nextest run --all-targets --no-default-features --features fu
 mise exec -- cargo nextest run --all-targets --no-default-features --features regex
 mise exec -- cargo nextest run --all-targets --no-default-features --features dialoguer-password
 mise exec -- cargo nextest run --all-targets --no-default-features --features dialoguer-fuzzy-select
+mise exec -- cargo nextest run --all-targets --no-default-features --features testing
+mise exec -- cargo nextest run --all-targets --no-default-features --features testing,regex
+mise exec -- cargo nextest run --all-targets --no-default-features --features testing,fuzzy
 mise exec -- cargo nextest run --all-targets --all-features
 mise exec -- cargo test --doc --all-features
 mise exec -- cargo doc --no-deps --all-features
@@ -305,6 +308,12 @@ Sentinel tests in `src/theme/decorator_tests.rs` distinguish exact delegation fr
 own `fuzzy` feature must remain Frizbee-only. Also check both compatibility features together.
 Logical display callbacks run on sanitized content before composition; never transform source values,
 search data, editable drafts, context ANSI or layout boundaries. They may be reevaluated for page measurement.
+`tests/testing_api.rs` exercises the exported scripted-session API as an external consumer. Keep it on the
+same backend-independent widget runners as console Term; never duplicate decoding, validation or extraction.
+The `testing` feature adds no dependencies. Assert semantic frames/operations rather than freezing incidental
+flush counts. Resize events must redraw without clearing feedback; committed frames follow successful I/O.
+Selection and Input cleanup guards must release all backend borrows before user callbacks and during unwinding.
+Keep native PTY checks for terminal modes/signals/routing and best-effort frame/cursor cleanup on panic.
 Advanced selection tests cover item-associated shortcut validation, Vim/search precedence, row-budget page
 targets and opt-in description matching. Paging uses the last successfully drawn geometry; keep measurement
 bounded to neighboring viewports and preserve hidden checks and original-order result extraction.

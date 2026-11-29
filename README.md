@@ -719,6 +719,80 @@ Unattended terminals return an error. Lists scroll within terminal height; label
 and truncated to available display width. Resizing is reflected on the next keypress. In very small terminals,
 contextual rows are omitted to keep the highlighted option visible.
 
+## Deterministic widget tests
+
+Enable the dependency-free `testing` feature in a dev-dependency:
+
+```bash
+cargo add --dev choisir --features testing
+```
+
+`testing::ScriptSession` feeds semantic `Key` events to **the actual widgets**, including normal validation,
+rendering, typed extraction and cleanup. No PTY, private State/Item access, global stdin replacement or
+additional runtime dependency is needed:
+
+```rust
+use choisir::{Input, Select, testing::{Dimensions, Key, ScriptSession, ScriptStep}};
+
+fn main() -> choisir::Result<()> {
+    let mut session = ScriptSession::from_steps([
+        Key::Char('d').into(),
+        ScriptStep::Resize(Dimensions::new(12, 40)?),
+        Key::Enter.into(),
+    ]);
+    let action = Select::new().item_with_shortcut(7, "Diff", 'd')
+        .interact_with_session(&mut session)?;
+    let value: String = Input::new().default("original".to_owned())
+        .interact_with_session(&mut session)?;
+    assert_eq!(action, 7);
+    assert_eq!(value, "original");
+    session.assert_finished()?;
+    assert_eq!(session.transcript().len(), 2);
+    Ok(())
+}
+```
+
+All four widgets expose `interact_with_session` and `interact_with_session_opt`. They preserve owned values
+without Clone/Display/Debug bounds and support locally borrowed themes, validators and display callbacks.
+Strict Confirm still ignores Escape/Q, optional Confirm permits them, and ordinary cancellation retains its
+existing None/`Error::Cancelled` policy. Exhaustion returns **`Error::ScriptExhausted`**, never synthetic Enter,
+cancellation, a panic or a blocking stdin fallback. Account for ignored keys and validation retries in scripts.
+
+`ScriptSession::new(keys)` and `from_steps(steps)` collect finite scripts with 24-row, 80-column dimensions.
+`.with_dimensions(rows, columns)?` sets the initial/current positive size. Explicit Resize steps redraw without
+editing text, clearing feedback or running validators. The initial frame precedes a leading Resize; consecutive
+resizes each redraw. Size queries never consume steps. Native terminals still reflect resize on the next key.
+
+Reuse a session for multiple prompts: unread events, dimensions and fault rules persist. `remaining_steps()`
+reports unread events; `assert_finished()` explicitly rejects leftovers but does not check unused fault rules.
+Each attempt, including invalid configuration, has its own `PromptTranscript`. `transcript()` returns an owned
+snapshot, including destructor cleanup, so previous snapshots remain unchanged when the session is reused.
+
+Frames represent successful interactive draws after their final flush, not summaries. They include physical
+rows, dimensions and Input's zero-based editable cursor; other widgets have no editable cursor position.
+Use `frame.plain_rows()` for portable assertions: raw ANSI reflects the existing theme/console color policy.
+The backend does not mutate process-global color settings. Summary output appears in operation records.
+
+Inject read failures with `ScriptStep::ReadError(io::Error)`. Use
+`session.fail_operation(OperationKind::WriteLine, 1, io::Error::other("write failed"))?` for the next selection
+frame write, or `OperationKind::Write` for Input content. Occurrences are 1-based after registration, count
+all attempts across prompts/cleanup and fire once. Zero, overflow and duplicate pending targets are errors.
+Theme failures use real `ThemeDecorator` hooks returning `fmt::Error` or panicking, not a parallel formatter.
+
+Operation records expose attempted categories/payloads and success/failure. Exact incidental Flush/Home/Show
+counts and ordering may evolve. Script failures are atomic before effects; they do not simulate native partial
+writes or individual syscalls. Best-effort Drop failures remain observable but do not replace the primary
+result/panic. Production selection/Confirm sessions now also attempt to clear last-known owned rows on unwind.
+Successfully completed summaries remain detached from cleanup ownership.
+
+This complements real-terminal tests. Password echo, terminal attributes, OS signals, stdout/stderr routing,
+native partial writes and end-to-end application effects still require appropriate integration coverage.
+Password remains Dialoguer-owned.
+
+```bash
+mise exec -- cargo run --no-default-features --features testing --example scripted_session
+```
+
 ## Examples
 
 Run any example through mise (including fuzzy examples), or build them all:

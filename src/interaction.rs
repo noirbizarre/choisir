@@ -1,28 +1,35 @@
 use crate::{
-    Error, Result, keyboard,
+    Error, Result,
+    backend::{Backend, Event as BackendEvent, Operation},
+    keyboard,
     render::{self, RenderContext},
     state::{Item, Outcome, State},
 };
-use console::{Key, Term};
-
-// The guard restores cursor visibility even if formatting or terminal I/O fails.
-struct Cursor<F: FnMut()>(F);
-impl<F: FnMut()> Drop for Cursor<F> {
-    fn drop(&mut self) {
-        (self.0)();
-    }
-}
+#[cfg(test)]
+use console::Key;
 
 // Scripted closures exercise the production event loop without a terminal framework.
+#[cfg(test)]
 pub(crate) fn drive<T>(
     items: &[Item<T>],
     state: &mut State,
     mut read: impl FnMut() -> Result<Key>,
+    draw: impl FnMut(&mut State) -> Result<()>,
+) -> Result<bool> {
+    drive_events(items, state, || read().map(BackendEvent::Key), draw)
+}
+
+fn drive_events<T>(
+    items: &[Item<T>],
+    state: &mut State,
+    mut read: impl FnMut() -> Result<BackendEvent>,
     mut draw: impl FnMut(&mut State) -> Result<()>,
 ) -> Result<bool> {
     loop {
         draw(state)?;
-        let key = read()?;
+        let BackendEvent::Key(key) = read()? else {
+            continue;
+        };
         let action = keyboard::decode_for_state(key, state);
         match state.apply(action, items) {
             Outcome::Accept => return Ok(true),
@@ -33,38 +40,38 @@ pub(crate) fn drive<T>(
 }
 
 pub(crate) fn run<T>(
-    term: &Term,
+    backend: &dyn Backend,
     items: &[Item<T>],
     state: &mut State,
     context: &RenderContext<'_>,
 ) -> Result<bool> {
-    if !term.is_term() {
+    if !backend.attended() {
         return Err(Error::NotTerminal);
     }
-    let _cursor = Cursor(|| {
-        let _ = term.show_cursor();
-        let _ = term.flush();
-    });
-    term.hide_cursor()?;
-    let mut previous = 0;
-    let result = drive(
+    let mut session = SelectionSession {
+        backend,
+        previous: 0,
+    };
+    backend.execute(Operation::Hide)?;
+    let result = drive_events(
         items,
         state,
-        || Ok(term.read_key_raw()?),
+        || backend.read_event(),
         |state| {
-            let (rows, cols) = term.size();
+            let (rows, cols) = backend.size();
             let frame =
                 render::frame_with_navigation(items, state, context, rows as usize, cols as usize)?;
-            term.flush()?;
+            backend.execute(Operation::Flush)?;
             redraw(
-                &mut previous,
+                &mut session.previous,
                 &frame.rows,
-                |rows| Ok(term.clear_last_lines(rows)?),
-                |text| Ok(term.write_line(text)?),
+                |rows| backend.execute(Operation::ClearLastLines(rows)),
+                |text| backend.execute(Operation::WriteLine(text)),
             )?;
-            term.flush()?;
+            backend.execute(Operation::Flush)?;
             // Publish targets only after the frame really reached the terminal.
             state.navigation = Some(frame.navigation);
+            backend.observe_frame((rows, cols), &frame.rows, None);
             Ok(())
         },
     );
@@ -72,16 +79,35 @@ pub(crate) fn run<T>(
         items,
         state,
         context,
-        &mut previous,
+        &mut session.previous,
         result,
         |rows| {
-            term.flush()?;
-            Ok(term.clear_last_lines(rows)?)
+            backend.execute(Operation::Flush)?;
+            backend.execute(Operation::ClearLastLines(rows))
         },
-        |text| Ok(term.write_line(text)?),
+        |text| backend.execute(Operation::WriteLine(text)),
     )?;
-    term.flush()?;
+    backend.execute(Operation::Flush)?;
     Ok(accepted)
+}
+
+struct SelectionSession<'a> {
+    backend: &'a dyn Backend,
+    previous: usize,
+}
+
+impl Drop for SelectionSession<'_> {
+    fn drop(&mut self) {
+        if self.previous > 0 {
+            let _ = self.backend.execute(Operation::Flush);
+            // Flush failure must not prevent clearing or cursor restoration during unwinding.
+            let _ = self
+                .backend
+                .execute(Operation::ClearLastLines(self.previous));
+        }
+        let _ = self.backend.execute(Operation::Show);
+        let _ = self.backend.execute(Operation::Flush);
+    }
 }
 
 pub(crate) fn finish<T>(
@@ -919,17 +945,53 @@ mod tests {
     }
 
     #[test]
-    fn cursor_restoration_runs_on_normal_return_and_unwinding() {
-        let restored = Cell::new(0);
-        {
-            let _guard = Cursor(|| restored.set(restored.get() + 1));
+    fn selection_session_restores_owned_rows_and_cursor_on_unwind_even_if_flush_fails() {
+        struct Recording {
+            events: RefCell<Vec<String>>,
+            fail_flush: Cell<bool>,
         }
-        assert_eq!(restored.get(), 1);
+        impl Backend for Recording {
+            fn attended(&self) -> bool {
+                true
+            }
+            fn size(&self) -> (u16, u16) {
+                (24, 80)
+            }
+            fn read_event(&self) -> Result<BackendEvent> {
+                panic!("no reads during cleanup")
+            }
+            fn execute(&self, operation: Operation<'_>) -> Result<()> {
+                self.events.borrow_mut().push(format!("{operation:?}"));
+                if matches!(operation, Operation::Flush) && self.fail_flush.replace(false) {
+                    return Err(std::io::Error::other("flush failed").into());
+                }
+                Ok(())
+            }
+        }
+        let backend = Recording {
+            events: RefCell::new(Vec::new()),
+            fail_flush: Cell::new(false),
+        };
+        {
+            let _guard = SelectionSession {
+                backend: &backend,
+                previous: 0,
+            };
+        }
+        assert_eq!(*backend.events.borrow(), ["Show", "Flush"]);
+        backend.events.borrow_mut().clear();
+        backend.fail_flush.set(true);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _guard = Cursor(|| restored.set(restored.get() + 1));
+            let _guard = SelectionSession {
+                backend: &backend,
+                previous: 3,
+            };
             panic!("theme panic");
         }));
         assert!(result.is_err());
-        assert_eq!(restored.get(), 2);
+        assert_eq!(
+            *backend.events.borrow(),
+            ["Flush", "ClearLastLines(3)", "Show", "Flush"]
+        );
     }
 }

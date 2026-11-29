@@ -70,9 +70,15 @@
 //! before custom validators. Feature `regex` enables whole-string pattern constraints.
 //! Constraint guidance uses [`PromptLayout::constraint_hints_position`] and is hidden by default.
 //! Custom input formatters must preserve layout-owned newlines for exact Below placement.
+//!
+//! Feature `testing` exposes finite semantic-key/resize scripts through `testing::ScriptSession`.
+//! Scripted interactions run the same widget validation, rendering, extraction and cleanup as terminals,
+//! with owned frame/operation transcripts and deterministic I/O fault injection. They do not emulate
+//! terminal attributes, signals or stream routing; keep real-terminal coverage for those behaviors.
 
 #![warn(missing_docs)]
 
+mod backend;
 mod confirm;
 pub mod error;
 mod input;
@@ -82,6 +88,8 @@ mod layout;
 mod render;
 mod search;
 mod state;
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod theme;
 mod widgets;
 

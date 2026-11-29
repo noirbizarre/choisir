@@ -35,11 +35,14 @@ checks is a comment, and it will be violated.
     enforced by widget extraction, keyboard, renderer and session tests.
 12. **Display transformations leave source data/structure intact; theme decoration forwards every supported hook exactly**
     — enforced by `src/theme/decorator_tests.rs` and display/layout/Input/widget tests.
+13. **Scripted sessions use production widget paths, commit frames only after success and restore owned frames on unwind**
+    — enforced by `tests/testing_api.rs` and shared selection/Input session tests; the public API is feature-gated.
 
 ## Layout
 
 ```text
 src/
+├── backend.rs      private transport/operation adapter shared by native and scripted widget sessions
 ├── lib.rs          public exports and crate documentation
 ├── widgets.rs      consuming typed builders and value extraction
 ├── confirm.rs      Dialoguer-compatible boolean confirmation builder
@@ -50,6 +53,7 @@ src/
 ├── search.rs       substring and Frizbee match positions for highlighting
 ├── render.rs       Dialoguer-themed frame construction
 ├── theme.rs        configurable default Dialoguer Theme preset
+├── testing.rs      optional finite semantic scripts and owned frame/operation observations
 ├── interaction.rs  console event loop and cleanup
 ├── error.rs        typed actionable diagnostics
 └── tests.rs        deterministic state, keyboard and layout tests

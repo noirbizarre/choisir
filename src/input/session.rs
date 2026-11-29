@@ -1,56 +1,6 @@
 use super::view::InputFrame;
 use crate::Result;
-use console::Term;
-use std::io::Write;
-
-// A private input-session test seam, limited to operations needed for this editor's cursor.
-#[derive(Debug)]
-pub(super) enum Operation<'a> {
-    Write(&'a str),
-    Newline,
-    Up(usize),
-    Home,
-    Right(usize),
-    Clear,
-    Hide,
-    Show,
-    Flush,
-    Reset,
-}
-
-pub(super) fn terminal(term: &Term, operation: Operation<'_>) -> Result<()> {
-    let mut writer = term;
-    match operation {
-        Operation::Write(text) => {
-            writer.write_all(text.as_bytes())?;
-        }
-        Operation::Newline => {
-            // Establish column zero even if the caller entered with OPOST/newline translation disabled.
-            writer.write_all(b"\r\n")?;
-            term.flush()?;
-        }
-        Operation::Up(rows) => {
-            if rows > 0 {
-                term.move_cursor_up(rows)?;
-            }
-        }
-        Operation::Home => term.move_cursor_left(usize::from(term.size().1).max(1))?,
-        Operation::Right(columns) => {
-            if columns > 0 {
-                term.move_cursor_right(columns)?;
-            }
-        }
-        Operation::Clear => term.clear_to_end_of_screen()?,
-        Operation::Hide => term.hide_cursor()?,
-        Operation::Show => term.show_cursor()?,
-        Operation::Flush => term.flush()?,
-        Operation::Reset => {
-            writer.write_all(b"\x1b[0m")?;
-            term.flush()?;
-        }
-    }
-    Ok(())
-}
+pub(super) use crate::backend::Operation;
 
 pub(super) struct Session<F: FnMut(Operation<'_>) -> Result<()>> {
     io: F,

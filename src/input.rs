@@ -1,10 +1,13 @@
 use crate::{
     CounterPosition, Error, PromptLayout, Result,
+    backend::{Backend, Event as BackendEvent, PromptKind, PromptScope},
     keyboard::{self, InputAction},
     layout::{PromptMetadata, clean},
     theme::{DEFAULT_THEME, DisplayRole, display::DisplayText},
 };
-use console::{Key, Term};
+#[cfg(test)]
+use console::Key;
+use console::Term;
 use dialoguer::{InputValidator, theme::Theme};
 use std::str::FromStr;
 
@@ -222,9 +225,33 @@ where
     /// Read optional input using a chosen terminal.
     /// # Errors
     /// Returns configuration, terminal or theme errors. Invalid constraints are checked before terminal attendance.
-    pub fn interact_on_opt(mut self, term: &Term) -> Result<Option<T>> {
+    pub fn interact_on_opt(self, term: &Term) -> Result<Option<T>> {
+        self.interact_backend(term)
+    }
+
+    /// Run the actual typed Input with a finite script (requires feature `testing`).
+    /// # Errors
+    /// Returns configuration, I/O/theme, script-exhaustion or cancellation errors.
+    #[cfg(feature = "testing")]
+    pub fn interact_with_session(self, session: &mut crate::testing::ScriptSession) -> Result<T> {
+        self.interact_backend(session)?.ok_or(Error::Cancelled)
+    }
+
+    /// Run a scripted Input, returning None on Escape/Ctrl+C.
+    /// # Errors
+    /// Returns configuration, I/O/theme or script-exhaustion errors.
+    #[cfg(feature = "testing")]
+    pub fn interact_with_session_opt(
+        self,
+        session: &mut crate::testing::ScriptSession,
+    ) -> Result<Option<T>> {
+        self.interact_backend(session)
+    }
+
+    fn interact_backend(mut self, backend: &dyn Backend) -> Result<Option<T>> {
+        let _prompt = PromptScope::new(backend, PromptKind::Input);
         let presentation = self.constraints.prepare(self.default.as_ref())?;
-        if !term.is_term() {
+        if !backend.attended() {
             return Err(Error::NotTerminal);
         }
         let Self {
@@ -257,19 +284,26 @@ where
             show_default,
             constraints: presentation,
         };
-        let mut session = session::Session::new(|operation| session::terminal(term, operation));
-        let accepted = drive(
+        let mut session = session::Session::new(|operation| backend.execute(operation));
+        let accepted = drive_events(
             &mut editor,
             &mut submission,
             default_text.as_deref(),
-            || Ok(term.read_key_raw()?),
+            || backend.read_event(),
             |editor| {
-                let (rows, cols) = term.size();
-                session.draw(&view.frame(editor, rows as usize, cols as usize)?)
+                let (rows, cols) = backend.size();
+                let frame = view.frame(editor, rows as usize, cols as usize)?;
+                session.draw(&frame)?;
+                backend.observe_frame(
+                    (rows, cols),
+                    &frame.rows,
+                    Some((frame.cursor_row, frame.cursor_column)),
+                );
+                Ok(())
             },
         )?;
         if let Some(answer) = accepted {
-            let summary = view.summary(&answer.text, report, usize::from(term.size().1))?;
+            let summary = view.summary(&answer.text, report, usize::from(backend.size().1))?;
             session.finish(summary.as_deref())?;
             Ok(Some(answer.value))
         } else {
@@ -327,11 +361,31 @@ struct Answer<T> {
     value: T,
     text: String,
 }
+#[cfg(test)]
 fn drive<T: FromStr>(
     editor: &mut Editor,
     submission: &mut Submission<'_, T>,
     default_text: Option<&str>,
     mut read: impl FnMut() -> Result<Key>,
+    draw: impl FnMut(&mut Editor) -> Result<()>,
+) -> Result<Option<Answer<T>>>
+where
+    T::Err: ToString,
+{
+    drive_events(
+        editor,
+        submission,
+        default_text,
+        || read().map(BackendEvent::Key),
+        draw,
+    )
+}
+
+fn drive_events<T: FromStr>(
+    editor: &mut Editor,
+    submission: &mut Submission<'_, T>,
+    default_text: Option<&str>,
+    mut read: impl FnMut() -> Result<BackendEvent>,
     mut draw: impl FnMut(&mut Editor) -> Result<()>,
 ) -> Result<Option<Answer<T>>>
 where
@@ -339,7 +393,10 @@ where
 {
     loop {
         draw(editor)?;
-        match keyboard::decode_input(read()?) {
+        let BackendEvent::Key(key) = read()? else {
+            continue;
+        };
+        match keyboard::decode_input(key) {
             InputAction::Cancel => return Ok(None),
             InputAction::Submit => match submission.submit(&editor.buffer) {
                 Ok(value) => {

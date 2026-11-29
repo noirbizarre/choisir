@@ -1,5 +1,7 @@
 use crate::{
-    CounterPosition, Error, PromptLayout, Result, SearchFields, SearchMode, interaction,
+    CounterPosition, Error, PromptLayout, Result, SearchFields, SearchMode,
+    backend::{Backend, PromptKind, PromptScope},
+    interaction,
     layout::PromptMetadata,
     render::RenderContext,
     state::{Item, State, validate, validate_shortcuts},
@@ -270,6 +272,40 @@ macro_rules! shared {
             /// # Errors
             /// Rejects empty lists, invalid defaults/bounds, nonterminals and I/O/theme failures.
             pub fn interact_on_opt(self, term: &Term) -> Result<Option<$output>> {
+                self.interact_backend(term)
+            }
+
+            /// Run the actual widget with a finite semantic script (requires feature `testing`).
+            /// # Errors
+            /// Returns configuration, I/O/theme, script-exhaustion or cancellation errors.
+            #[cfg(feature = "testing")]
+            pub fn interact_with_session(
+                self,
+                session: &mut crate::testing::ScriptSession,
+            ) -> Result<$output> {
+                self.interact_backend(session)?.ok_or(Error::Cancelled)
+            }
+
+            /// Run a scripted interaction, returning None on optional cancellation.
+            /// # Errors
+            /// Returns configuration, I/O/theme or script-exhaustion errors.
+            #[cfg(feature = "testing")]
+            pub fn interact_with_session_opt(
+                self,
+                session: &mut crate::testing::ScriptSession,
+            ) -> Result<Option<$output>> {
+                self.interact_backend(session)
+            }
+
+            fn interact_backend(self, backend: &dyn Backend) -> Result<Option<$output>> {
+                let _prompt = PromptScope::new(
+                    backend,
+                    if $multiple {
+                        PromptKind::MultiSelect
+                    } else {
+                        PromptKind::Select
+                    },
+                );
                 let mut o = self.options;
                 let mut state = o.state($multiple)?;
                 let context = RenderContext {
@@ -280,7 +316,7 @@ macro_rules! shared {
                     theme: o.theme,
                     counter: o.counter,
                 };
-                if !interaction::run(term, &o.items, &mut state, &context)? {
+                if !interaction::run(backend, &o.items, &mut state, &context)? {
                     return Ok(None);
                 }
                 Ok(Some(Self::extract(o.items, &state)))

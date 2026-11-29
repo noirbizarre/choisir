@@ -74,6 +74,7 @@ fuzzy = ["dep:frizbee"]
 regex = ["dep:regex"]
 dialoguer-password = ["dialoguer/password"]
 dialoguer-fuzzy-select = ["dialoguer/fuzzy-select", "dep:fuzzy-matcher"]
+testing = []
 
 [[example]]
 name = "select_fuzzy"
@@ -86,3 +87,7 @@ required-features = ["fuzzy"]
 [[example]]
 name = "input_pattern"
 required-features = ["regex"]
+
+[[example]]
+name = "scripted_session"
+required-features = ["testing"]

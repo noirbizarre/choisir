@@ -1,5 +1,7 @@
 use crate::{
-    CounterPosition, Error, PromptLayout, Result, SearchMode, interaction,
+    CounterPosition, Error, PromptLayout, Result, SearchMode,
+    backend::{Backend, PromptKind, PromptScope},
+    interaction,
     layout::PromptMetadata,
     render::RenderContext,
     state::{Confirmation, Item, State},
@@ -136,6 +138,29 @@ impl<'a> Confirm<'a> {
         self.run(term, true)
     }
 
+    /// Run the actual strict confirmation with a finite script (requires feature `testing`).
+    /// Escape/Q remain ignored; Ctrl+C returns Error::Cancelled.
+    /// # Errors
+    /// Returns I/O/theme, script-exhaustion or cancellation errors.
+    #[cfg(feature = "testing")]
+    pub fn interact_with_session(
+        self,
+        session: &mut crate::testing::ScriptSession,
+    ) -> Result<bool> {
+        self.run(session, false)?.ok_or(Error::Cancelled)
+    }
+
+    /// Run an optional scripted confirmation; Escape/Q/Ctrl+C return None.
+    /// # Errors
+    /// Returns I/O/theme or script-exhaustion errors.
+    #[cfg(feature = "testing")]
+    pub fn interact_with_session_opt(
+        self,
+        session: &mut crate::testing::ScriptSession,
+    ) -> Result<Option<bool>> {
+        self.run(session, true)
+    }
+
     fn state(&self, allow_cancel: bool, items: &[Item<bool>]) -> State {
         let mut state = State::new(items, SearchMode::Disabled, false, 0, 2, 0);
         state.active = self.default.map(|value| usize::from(!value));
@@ -150,7 +175,8 @@ impl<'a> Confirm<'a> {
         state
     }
 
-    fn run(self, term: &Term, allow_cancel: bool) -> Result<Option<bool>> {
+    fn run(self, backend: &dyn Backend, allow_cancel: bool) -> Result<Option<bool>> {
+        let _prompt = PromptScope::new(backend, PromptKind::Confirm);
         let items = choices();
         let mut state = self.state(allow_cancel, &items);
         let context = RenderContext {
@@ -161,7 +187,7 @@ impl<'a> Confirm<'a> {
             theme: self.theme,
             counter: CounterPosition::None,
         };
-        if !interaction::run(term, &items, &mut state, &context)? {
+        if !interaction::run(backend, &items, &mut state, &context)? {
             return Ok(None);
         }
         Ok(state.active.map(|index| items[index].value))

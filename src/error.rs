@@ -9,6 +9,37 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, Error, Diagnostic)]
 #[non_exhaustive]
 pub enum Error {
+    /// A scripted widget needs another event, but its finite script is empty.
+    #[cfg(feature = "testing")]
+    #[error("scripted session exhausted before the widget completed")]
+    #[diagnostic(
+        code(choisir::testing::exhausted),
+        help(
+            "Add the missing acceptance/cancellation keys, accounting for validation retries and ignored keys."
+        )
+    )]
+    ScriptExhausted,
+    /// Script dimensions or fault rules are invalid.
+    #[cfg(feature = "testing")]
+    #[error("invalid scripted session configuration: {0}")]
+    #[diagnostic(
+        code(choisir::testing::configuration),
+        help(
+            "Use positive dimensions and 1-based operation occurrences with distinct failure targets."
+        )
+    )]
+    ScriptConfiguration(String),
+    /// An explicit script-consumption assertion found unread events.
+    #[cfg(feature = "testing")]
+    #[error("scripted session has {remaining} unread steps")]
+    #[diagnostic(
+        code(choisir::testing::remaining_steps),
+        help("Use remaining steps in the next prompt, or remove events after early acceptance.")
+    )]
+    ScriptStepsRemaining {
+        /// Number of unread key, resize and read-error steps.
+        remaining: usize,
+    },
     /// There are no options to display.
     #[error("the selection has no options")]
     #[diagnostic(code(choisir::selection::empty), help("Add at least one item."))]
