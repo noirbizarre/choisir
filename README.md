@@ -719,6 +719,59 @@ Unattended terminals return an error. Lists scroll within terminal height; label
 and truncated to available display width. Resizing is reflected on the next keypress. In very small terminals,
 contextual rows are omitted to keep the highlighted option visible.
 
+## Prompt lifecycle guards
+
+`PromptSession` stores an application-owned fallible RAII guard factory and acquires a fresh guard for each
+interaction. Share it across all four widgets with `.prompt_session(&prompts)`; ordinary, explicit-terminal and
+scripted methods use the same policy. This is separate from `testing::ScriptSession`, which supplies input/output.
+
+```rust
+use choisir::{Confirm, PromptSession, Select};
+
+// Replace this no-op factory with the application's fallible progress.pause() or resource acquisition.
+let prompts = PromptSession::new(|| Ok::<_, std::convert::Infallible>(()));
+let selection = Select::new().prompt_session(&prompts).items([(1, "Continue"), (2, "Inspect")]);
+let confirmation = Confirm::new().prompt_session(&prompts).with_prompt("Proceed?");
+```
+
+Ordering is explicit:
+
+1. Prepare and validate the builder configuration.
+2. Reject unattended terminals.
+3. Acquire the application guard once, before initial theme/display callbacks or any choisir terminal mutation.
+4. Run drawing/input and answer-validation retries, clear the frame and report the accepted answer if enabled.
+5. Finish widget cleanup, including cursor-restoration attempts, then drop the application guard.
+
+Invalid builders and unattended terminals never invoke the factory. Render-dependent errors, such as a custom
+theme losing Confirm's Below boundary, happen inside the guard because they require formatting. Cancellation,
+`report(false)`, I/O/theme failures, script exhaustion and normal panic unwinding still release the guard after
+cleanup attempts. Existing primary-error precedence and best-effort destructor failures are unchanged; successful
+terminal restoration cannot be guaranteed when terminal I/O fails. Caller diagnostics printed after return are
+outside the lifecycle scope.
+
+Factory errors become `Error::LifecycleAcquisition` with diagnostic code `choisir::lifecycle::acquire`; their
+messages are retained, without requiring a static boxed source error. Failed acquisition draws nothing and
+consumes no input. Factories must roll back their own partial suspension on error/panic, and returned guards
+must not panic in Drop. A factory re-entered before it returns reports a typed acquisition error.
+
+Factories and guards can borrow local managers or own handles, without Clone, Send/Sync or `'static` requirements.
+The factory borrow ends before the prompt body runs, allowing nested prompts when the application's pause manager
+supports them. Pause depth, ticker scheduling and restoration policy belong to the application. A factory cannot
+lend a guard borrowing a manager it owns inside its FnMut receiver; borrow an external manager or return an owning
+guard instead. Cloning Confirm borrows the same policy, acquiring independently per interaction.
+
+The runnable [`progress_session` example](examples/progress_session.rs) adapts an indicatif spinner using a guard
+that stops ticking, clears progress fallibly, hides its target and restores it after prompt cleanup. Indicatif is
+**dev-only**, never a normal library dependency. The example owns one spinner and a known target; applications
+with nesting/concurrent writers supply their own synchronization. Suspend separately for external commands or
+Dialoguer Password prompts. No async runtime or global hook registration is involved.
+
+```bash
+mise run example progress_session
+```
+
+![External progress pauses throughout prompts and resumes after their completed reports](docs/assets/progress-session.gif)
+
 ## Deterministic widget tests
 
 Enable the dependency-free `testing` feature in a dev-dependency:

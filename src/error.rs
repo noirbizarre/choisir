@@ -9,6 +9,15 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, Error, Diagnostic)]
 #[non_exhaustive]
 pub enum Error {
+    /// The application could not suspend output or acquire its interaction resource.
+    #[error("could not acquire the prompt lifecycle guard: {0}")]
+    #[diagnostic(
+        code(choisir::lifecycle::acquire),
+        help(
+            "Check the application's pause/acquisition callback and retry; finish acquisition before starting another prompt."
+        )
+    )]
+    LifecycleAcquisition(String),
     /// A scripted widget needs another event, but its finite script is empty.
     #[cfg(feature = "testing")]
     #[error("scripted session exhausted before the widget completed")]

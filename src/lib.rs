@@ -75,6 +75,10 @@
 //! Scripted interactions run the same widget validation, rendering, extraction and cleanup as terminals,
 //! with owned frame/operation transcripts and deterministic I/O fault injection. They do not emulate
 //! terminal attributes, signals or stream routing; keep real-terminal coverage for those behaviors.
+//!
+//! [`PromptSession`] acquires an application RAII guard once after builder preflight/attendance,
+//! holding it through retries, reporting and cleanup attempts. Attach it through each widget's
+//! `prompt_session` builder to suspend external progress without a library-specific dependency.
 
 #![warn(missing_docs)]
 
@@ -85,6 +89,7 @@ mod input;
 mod interaction;
 mod keyboard;
 mod layout;
+mod lifecycle;
 mod render;
 mod search;
 mod state;
@@ -100,6 +105,7 @@ pub use layout::{
     ConfirmPosition, ContextPosition, DefaultDisplay, DescriptionPosition, HeadingOverflow,
     InputPosition, PromptLayout,
 };
+pub use lifecycle::PromptSession;
 pub use render::CounterPosition;
 pub use state::{SearchFields, SearchMode};
 pub use widgets::{MultiSelect, Select, SelectItem};

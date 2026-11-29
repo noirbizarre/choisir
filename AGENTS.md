@@ -37,6 +37,8 @@ checks is a comment, and it will be violated.
     — enforced by `src/theme/decorator_tests.rs` and display/layout/Input/widget tests.
 13. **Scripted sessions use production widget paths, commit frames only after success and restore owned frames on unwind**
     — enforced by `tests/testing_api.rs` and shared selection/Input session tests; the public API is feature-gated.
+14. **Application lifecycle guards acquire after preflight and release after reporting/cleanup attempts exactly once**
+    — enforced by `src/lifecycle/tests.rs` and `tests/lifecycle_api.rs`, including errors, nesting and unwinding.
 
 ## Layout
 
@@ -48,6 +50,7 @@ src/
 ├── confirm.rs      Dialoguer-compatible boolean confirmation builder
 ├── input.rs        typed text builder, validation and bounded editor/session submodules
 ├── layout.rs       shared prompt metadata and contextual layout configuration
+├── lifecycle.rs    application guard factories and shared preflight/acquisition scope
 ├── state.rs        option identity, filtering, navigation and constraints
 ├── keyboard.rs     key-to-action mapping
 ├── search.rs       substring and Frizbee match positions for highlighting

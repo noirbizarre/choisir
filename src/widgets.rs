@@ -3,6 +3,7 @@ use crate::{
     backend::{Backend, PromptKind, PromptScope},
     interaction,
     layout::PromptMetadata,
+    lifecycle::{self, LifecycleRef, PromptSession},
     render::RenderContext,
     state::{Item, State, validate, validate_shortcuts},
     theme::{DEFAULT_THEME, DisplayRole, display::DisplayText},
@@ -32,6 +33,7 @@ struct Options<'a, T> {
     search_fields: SearchFields,
     report: bool,
     display_text: DisplayText<'a>,
+    lifecycle: LifecycleRef<'a>,
 }
 
 impl<T> Default for Options<'_, T> {
@@ -55,6 +57,7 @@ impl<T> Default for Options<'_, T> {
             search_fields: SearchFields::Label,
             report: true,
             display_text: None,
+            lifecycle: None,
         }
     }
 }
@@ -246,38 +249,44 @@ macro_rules! shared {
                 self.options.display_text = Some(transform);
                 self
             }
+            /// Acquire this application's guard after preflight and keep it through cleanup/reporting.
+            /// The shared policy applies to normal, explicit-terminal and scripted interactions alike.
+            pub fn prompt_session(mut self, session: &'a PromptSession<'_>) -> Self {
+                self.options.lifecycle = Some(session);
+                self
+            }
             /// Interact on stderr. Cancellation returns Error::Cancelled.
             ///
             /// # Errors
-            /// Returns a configuration, terminal, formatting, or cancellation error.
+            /// Returns configuration, lifecycle-acquisition, terminal, formatting or cancellation errors.
             pub fn interact(self) -> Result<$output> {
                 self.interact_on(&Term::buffered_stderr())
             }
             /// Interact on stderr; cancellation returns None.
             ///
             /// # Errors
-            /// Returns configuration, terminal or theme errors.
+            /// Returns configuration, lifecycle-acquisition, terminal or theme errors.
             pub fn interact_opt(self) -> Result<Option<$output>> {
                 self.interact_on_opt(&Term::buffered_stderr())
             }
             /// Interact on a console terminal. Cancellation returns Error::Cancelled.
             ///
             /// # Errors
-            /// Returns a configuration, terminal, formatting, or cancellation error.
+            /// Returns configuration, lifecycle-acquisition, terminal, formatting or cancellation errors.
             pub fn interact_on(self, term: &Term) -> Result<$output> {
                 self.interact_on_opt(term)?.ok_or(Error::Cancelled)
             }
             /// Interact on a console terminal; cancellation returns None.
             ///
             /// # Errors
-            /// Rejects empty lists, invalid defaults/bounds, nonterminals and I/O/theme failures.
+            /// Rejects invalid configuration/nonterminals and propagates lifecycle acquisition or I/O/theme failures.
             pub fn interact_on_opt(self, term: &Term) -> Result<Option<$output>> {
                 self.interact_backend(term)
             }
 
             /// Run the actual widget with a finite semantic script (requires feature `testing`).
             /// # Errors
-            /// Returns configuration, I/O/theme, script-exhaustion or cancellation errors.
+            /// Returns configuration, lifecycle-acquisition, I/O/theme, script-exhaustion or cancellation errors.
             #[cfg(feature = "testing")]
             pub fn interact_with_session(
                 self,
@@ -288,7 +297,7 @@ macro_rules! shared {
 
             /// Run a scripted interaction, returning None on optional cancellation.
             /// # Errors
-            /// Returns configuration, I/O/theme or script-exhaustion errors.
+            /// Returns configuration, lifecycle-acquisition, I/O/theme or script-exhaustion errors.
             #[cfg(feature = "testing")]
             pub fn interact_with_session_opt(
                 self,
@@ -297,7 +306,7 @@ macro_rules! shared {
                 self.interact_backend(session)
             }
 
-            fn interact_backend(self, backend: &dyn Backend) -> Result<Option<$output>> {
+            pub(crate) fn interact_backend(self, backend: &dyn Backend) -> Result<Option<$output>> {
                 let _prompt = PromptScope::new(
                     backend,
                     if $multiple {
@@ -316,10 +325,12 @@ macro_rules! shared {
                     theme: o.theme,
                     counter: o.counter,
                 };
-                if !interaction::run(backend, &o.items, &mut state, &context)? {
-                    return Ok(None);
-                }
-                Ok(Some(Self::extract(o.items, &state)))
+                lifecycle::with_guard(backend, o.lifecycle, || {
+                    if !interaction::run(backend, &o.items, &mut state, &context)? {
+                        return Ok(None);
+                    }
+                    Ok(Some(Self::extract(o.items, &state)))
+                })
             }
         }
     };

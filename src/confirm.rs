@@ -3,6 +3,7 @@ use crate::{
     backend::{Backend, PromptKind, PromptScope},
     interaction,
     layout::PromptMetadata,
+    lifecycle::{self, LifecycleRef, PromptSession},
     render::RenderContext,
     state::{Confirmation, Item, State},
     theme::{DEFAULT_THEME, DisplayRole, display::DisplayText},
@@ -33,6 +34,7 @@ pub struct Confirm<'a> {
     show_default: bool,
     wait_for_newline: bool,
     display_text: DisplayText<'a>,
+    lifecycle: LifecycleRef<'a>,
 }
 
 impl Default for Confirm<'static> {
@@ -61,6 +63,7 @@ impl<'a> Confirm<'a> {
             show_default: true,
             wait_for_newline: false,
             display_text: None,
+            lifecycle: None,
         }
     }
     /// Set the question displayed beside or above the buttons, according to PromptLayout.
@@ -83,6 +86,12 @@ impl<'a> Confirm<'a> {
     /// Confirm's boolean labels/answers remain theme-owned. The callback must be predictable across redraws.
     pub fn display_text(mut self, transform: &'a dyn Fn(DisplayRole, &str) -> String) -> Self {
         self.display_text = Some(transform);
+        self
+    }
+    /// Acquire an application guard after attendance/preflight and hold it through cleanup/reporting.
+    /// Cloning a Confirm borrows the same policy; each interaction acquires its own guard.
+    pub fn prompt_session(mut self, session: &'a PromptSession<'_>) -> Self {
+        self.lifecycle = Some(session);
         self
     }
     /// Set the answer accepted by Enter before navigating or pressing Y/N.
@@ -111,7 +120,7 @@ impl<'a> Confirm<'a> {
     /// Return a boolean answer using stderr. Escape and Q are ignored.
     ///
     /// # Errors
-    /// Returns terminal/theme errors or [`Error::Cancelled`] on Ctrl+C.
+    /// Returns lifecycle-acquisition/terminal/theme errors or [`Error::Cancelled`] on Ctrl+C.
     pub fn interact(self) -> Result<bool> {
         self.interact_on(&Term::buffered_stderr())
     }
@@ -119,21 +128,21 @@ impl<'a> Confirm<'a> {
     /// Cancellation is immediate, including with `wait_for_newline(true)`.
     ///
     /// # Errors
-    /// Returns terminal or theme errors.
+    /// Returns lifecycle-acquisition, terminal or theme errors.
     pub fn interact_opt(self) -> Result<Option<bool>> {
         self.interact_on_opt(&Term::buffered_stderr())
     }
     /// Return a boolean answer using a chosen terminal. Escape and Q are ignored.
     ///
     /// # Errors
-    /// Returns terminal/theme errors or [`Error::Cancelled`] on Ctrl+C.
+    /// Returns lifecycle-acquisition/terminal/theme errors or [`Error::Cancelled`] on Ctrl+C.
     pub fn interact_on(self, term: &Term) -> Result<bool> {
         self.run(term, false)?.ok_or(Error::Cancelled)
     }
     /// Return an answer or None on Escape, Q or Ctrl+C using a chosen terminal.
     ///
     /// # Errors
-    /// Returns terminal or theme errors.
+    /// Returns lifecycle-acquisition, terminal or theme errors.
     pub fn interact_on_opt(self, term: &Term) -> Result<Option<bool>> {
         self.run(term, true)
     }
@@ -141,7 +150,7 @@ impl<'a> Confirm<'a> {
     /// Run the actual strict confirmation with a finite script (requires feature `testing`).
     /// Escape/Q remain ignored; Ctrl+C returns Error::Cancelled.
     /// # Errors
-    /// Returns I/O/theme, script-exhaustion or cancellation errors.
+    /// Returns lifecycle-acquisition, I/O/theme, script-exhaustion or cancellation errors.
     #[cfg(feature = "testing")]
     pub fn interact_with_session(
         self,
@@ -152,7 +161,7 @@ impl<'a> Confirm<'a> {
 
     /// Run an optional scripted confirmation; Escape/Q/Ctrl+C return None.
     /// # Errors
-    /// Returns I/O/theme or script-exhaustion errors.
+    /// Returns lifecycle-acquisition, I/O/theme or script-exhaustion errors.
     #[cfg(feature = "testing")]
     pub fn interact_with_session_opt(
         self,
@@ -175,7 +184,7 @@ impl<'a> Confirm<'a> {
         state
     }
 
-    fn run(self, backend: &dyn Backend, allow_cancel: bool) -> Result<Option<bool>> {
+    pub(crate) fn run(self, backend: &dyn Backend, allow_cancel: bool) -> Result<Option<bool>> {
         let _prompt = PromptScope::new(backend, PromptKind::Confirm);
         let items = choices();
         let mut state = self.state(allow_cancel, &items);
@@ -187,10 +196,12 @@ impl<'a> Confirm<'a> {
             theme: self.theme,
             counter: CounterPosition::None,
         };
-        if !interaction::run(backend, &items, &mut state, &context)? {
-            return Ok(None);
-        }
-        Ok(state.active.map(|index| items[index].value))
+        lifecycle::with_guard(backend, self.lifecycle, || {
+            if !interaction::run(backend, &items, &mut state, &context)? {
+                return Ok(None);
+            }
+            Ok(state.active.map(|index| items[index].value))
+        })
     }
 }
 

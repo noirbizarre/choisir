@@ -1,5 +1,7 @@
+#[cfg(test)]
+use crate::Error;
 use crate::{
-    Error, Result,
+    Result,
     backend::{Backend, Event as BackendEvent, Operation},
     keyboard,
     render::{self, RenderContext},
@@ -45,9 +47,7 @@ pub(crate) fn run<T>(
     state: &mut State,
     context: &RenderContext<'_>,
 ) -> Result<bool> {
-    if !backend.attended() {
-        return Err(Error::NotTerminal);
-    }
+    // Widget entrypoints perform preflight/attendance and acquire application guards before calling us.
     let mut session = SelectionSession {
         backend,
         previous: 0,

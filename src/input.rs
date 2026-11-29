@@ -3,6 +3,7 @@ use crate::{
     backend::{Backend, Event as BackendEvent, PromptKind, PromptScope},
     keyboard::{self, InputAction},
     layout::{PromptMetadata, clean},
+    lifecycle::{self, LifecycleRef, PromptSession},
     theme::{DEFAULT_THEME, DisplayRole, display::DisplayText},
 };
 #[cfg(test)]
@@ -52,6 +53,7 @@ pub struct Input<'a, T = String> {
     validators: Vec<Validator<'a, T>>,
     constraints: Constraints<T>,
     display_text: DisplayText<'a>,
+    lifecycle: LifecycleRef<'a>,
 }
 
 impl<T> Default for Input<'_, T> {
@@ -80,6 +82,7 @@ impl<'a, T> Input<'a, T> {
             validators: Vec::new(),
             constraints: Constraints::default(),
             display_text: None,
+            lifecycle: None,
         }
     }
     /// Set the question. Caller-supplied control characters are sanitized.
@@ -101,6 +104,12 @@ impl<'a, T> Input<'a, T> {
     /// The callback must be predictable across redraws. Help, counters and structural newlines are not passed in.
     pub fn display_text(mut self, transform: &'a dyn Fn(DisplayRole, &str) -> String) -> Self {
         self.display_text = Some(transform);
+        self
+    }
+    /// Acquire an application guard after configuration/attendance checks, holding it through cleanup/reporting.
+    /// Validation retries do not reacquire it; this also applies to scripted sessions.
+    pub fn prompt_session(mut self, session: &'a PromptSession<'_>) -> Self {
+        self.lifecycle = Some(session);
         self
     }
     /// Configure the value accepted on empty Enter. The original typed value is validated and moved out.
@@ -206,32 +215,32 @@ where
 {
     /// Read typed input on stderr. Escape/Ctrl+C return Error::Cancelled.
     /// # Errors
-    /// Returns configuration, cancellation, terminal or theme errors. Invalid answers are retried in the prompt.
+    /// Returns configuration, lifecycle-acquisition, cancellation, terminal or theme errors. Invalid answers retry.
     pub fn interact(self) -> Result<T> {
         self.interact_on(&Term::buffered_stderr())
     }
     /// Read input on stderr, returning None on Escape/Ctrl+C.
     /// # Errors
-    /// Returns configuration, terminal or theme errors.
+    /// Returns configuration, lifecycle-acquisition, terminal or theme errors.
     pub fn interact_opt(self) -> Result<Option<T>> {
         self.interact_on_opt(&Term::buffered_stderr())
     }
     /// Read typed input using a chosen terminal.
     /// # Errors
-    /// Returns configuration, cancellation, terminal or theme errors.
+    /// Returns configuration, lifecycle-acquisition, cancellation, terminal or theme errors.
     pub fn interact_on(self, term: &Term) -> Result<T> {
         self.interact_on_opt(term)?.ok_or(Error::Cancelled)
     }
     /// Read optional input using a chosen terminal.
     /// # Errors
-    /// Returns configuration, terminal or theme errors. Invalid constraints are checked before terminal attendance.
+    /// Returns configuration, lifecycle-acquisition, terminal or theme errors. Constraints precede attendance checks.
     pub fn interact_on_opt(self, term: &Term) -> Result<Option<T>> {
         self.interact_backend(term)
     }
 
     /// Run the actual typed Input with a finite script (requires feature `testing`).
     /// # Errors
-    /// Returns configuration, I/O/theme, script-exhaustion or cancellation errors.
+    /// Returns configuration, lifecycle-acquisition, I/O/theme, script-exhaustion or cancellation errors.
     #[cfg(feature = "testing")]
     pub fn interact_with_session(self, session: &mut crate::testing::ScriptSession) -> Result<T> {
         self.interact_backend(session)?.ok_or(Error::Cancelled)
@@ -239,7 +248,7 @@ where
 
     /// Run a scripted Input, returning None on Escape/Ctrl+C.
     /// # Errors
-    /// Returns configuration, I/O/theme or script-exhaustion errors.
+    /// Returns configuration, lifecycle-acquisition, I/O/theme or script-exhaustion errors.
     #[cfg(feature = "testing")]
     pub fn interact_with_session_opt(
         self,
@@ -248,78 +257,78 @@ where
         self.interact_backend(session)
     }
 
-    fn interact_backend(mut self, backend: &dyn Backend) -> Result<Option<T>> {
+    pub(crate) fn interact_backend(mut self, backend: &dyn Backend) -> Result<Option<T>> {
         let _prompt = PromptScope::new(backend, PromptKind::Input);
         let presentation = self.constraints.prepare(self.default.as_ref())?;
-        if !backend.attended() {
-            return Err(Error::NotTerminal);
-        }
-        let Self {
-            prompt,
-            layout,
-            theme,
-            default,
-            default_text,
-            initial,
-            allow_empty,
-            show_default,
-            report,
-            validators,
-            constraints,
-            display_text,
-        } = self;
-        let mut editor = Editor::new(initial);
-        let mut submission = Submission {
-            default,
-            validators,
-            allow_empty,
-            constraints,
-        };
-        let view = view::View {
-            display_text,
-            prompt: &prompt,
-            layout: &layout,
-            theme,
-            default_text: default_text.as_deref(),
-            show_default,
-            constraints: presentation,
-        };
-        let mut session = session::Session::new(|operation| backend.execute(operation));
-        let accepted = drive_events(
-            &mut editor,
-            &mut submission,
-            default_text.as_deref(),
-            || backend.read_event(),
-            |editor| {
-                let (rows, cols) = backend.size();
-                let frame = view.frame(editor, rows as usize, cols as usize)?;
-                session.draw(&frame)?;
-                backend.observe_frame(
-                    (rows, cols),
-                    &frame.rows,
-                    Some((frame.cursor_row, frame.cursor_column)),
-                );
-                Ok(())
-            },
-        )?;
-        if let Some(answer) = accepted {
-            let summary = view.summary(&answer.text, report, usize::from(backend.size().1))?;
-            session.finish(summary.as_deref())?;
-            Ok(Some(answer.value))
-        } else {
-            session.finish(None)?;
-            Ok(None)
-        }
+        lifecycle::with_guard(backend, self.lifecycle, || {
+            let Self {
+                prompt,
+                layout,
+                theme,
+                default,
+                default_text,
+                initial,
+                allow_empty,
+                show_default,
+                report,
+                validators,
+                constraints,
+                display_text,
+                lifecycle: _,
+            } = self;
+            let mut editor = Editor::new(initial);
+            let mut submission = Submission {
+                default,
+                validators,
+                allow_empty,
+                constraints,
+            };
+            let view = view::View {
+                display_text,
+                prompt: &prompt,
+                layout: &layout,
+                theme,
+                default_text: default_text.as_deref(),
+                show_default,
+                constraints: presentation,
+            };
+            let mut session = session::Session::new(|operation| backend.execute(operation));
+            let accepted = drive_events(
+                &mut editor,
+                &mut submission,
+                default_text.as_deref(),
+                || backend.read_event(),
+                |editor| {
+                    let (rows, cols) = backend.size();
+                    let frame = view.frame(editor, rows as usize, cols as usize)?;
+                    session.draw(&frame)?;
+                    backend.observe_frame(
+                        (rows, cols),
+                        &frame.rows,
+                        Some((frame.cursor_row, frame.cursor_column)),
+                    );
+                    Ok(())
+                },
+            )?;
+            if let Some(answer) = accepted {
+                let summary = view.summary(&answer.text, report, usize::from(backend.size().1))?;
+                session.finish(summary.as_deref())?;
+                Ok(Some(answer.value))
+            } else {
+                session.finish(None)?;
+                Ok(None)
+            }
+        })
     }
     /// Alias for interact; the same Unicode-aware editor is used.
     /// # Errors
-    /// Returns configuration, cancellation, terminal or theme errors.
+    /// Returns configuration, lifecycle-acquisition, cancellation, terminal or theme errors.
     pub fn interact_text(self) -> Result<T> {
         self.interact()
     }
     /// Alias for interact_on; the same Unicode-aware editor is used.
     /// # Errors
-    /// Returns configuration, cancellation, terminal or theme errors.
+    /// Returns configuration, lifecycle-acquisition, cancellation, terminal or theme errors.
     pub fn interact_text_on(self, term: &Term) -> Result<T> {
         self.interact_on(term)
     }

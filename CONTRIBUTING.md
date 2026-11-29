@@ -314,6 +314,11 @@ The `testing` feature adds no dependencies. Assert semantic frames/operations ra
 flush counts. Resize events must redraw without clearing feedback; committed frames follow successful I/O.
 Selection and Input cleanup guards must release all backend borrows before user callbacks and during unwinding.
 Keep native PTY checks for terminal modes/signals/routing and best-effort frame/cursor cleanup on panic.
+Lifecycle policies use a shared `PromptSession`, independently of the scripted transport. Unit recording-backend
+tests in `src/lifecycle/tests.rs` verify preflight/acquire/cleanup/release ordering; exported scripted coverage
+lives in `tests/lifecycle_api.rs`. Do not hold the factory's RefCell borrow during widget code or implement a
+second progress manager. Indicatif is a dev-only integration-example dependency and must stay out of the normal
+dependency tree. Test nested pause ownership and failed-acquisition rollback in application guards.
 Advanced selection tests cover item-associated shortcut validation, Vim/search precedence, row-budget page
 targets and opt-in description matching. Paging uses the last successfully drawn geometry; keep measurement
 bounded to neighboring viewports and preserve hidden checks and original-order result extraction.
@@ -344,8 +349,8 @@ mise run demo constraints     # Build examples, validate tapes and regenerate on
 
 Demo names are `select`, `select-fuzzy`, `multi-select`, `constraints`, `minimal-theme`, `dialoguer-prompts`, `inline-confirm`,
 `prompt-layouts`, `layout-constraints`, `description-layouts`, `described-multi-select`, `input-ghost`,
-`input-validation`, `input-layouts`, `input-constraints`, `item-shortcuts`, `advanced-selection`, `selection-reporting`
-and `display-text`.
+`input-validation`, `input-layouts`, `input-constraints`, `item-shortcuts`, `advanced-selection`, `selection-reporting`,
+`display-text` and `progress-session`.
 Both recording tasks build all examples
 with all features enabled before recording. Use `mise run examples:build` to build examples on their own, and
 `mise run example <name>` to run any example interactively; `mise run example --help` lists the available names.

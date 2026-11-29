@@ -26,6 +26,27 @@ impl Theme for CustomTheme {}
 struct OwnedValue;
 
 #[test]
+fn lifecycle_builders_borrow_a_local_policy_without_requiring_clone_send_or_static_guards() {
+    struct OnDrop<'a>(&'a std::cell::Cell<usize>);
+    impl Drop for OnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+    let releases = std::cell::Cell::new(0);
+    let prompts = choisir::PromptSession::new(|| Ok::<_, &'static str>(OnDrop(&releases)));
+    let _ = Select::new()
+        .item(OwnedValue, "Owned")
+        .prompt_session(&prompts);
+    let _ = MultiSelect::new()
+        .item(OwnedValue, "Owned")
+        .prompt_session(&prompts);
+    let _ = Input::<String>::new().prompt_session(&prompts);
+    let _ = Confirm::new().prompt_session(&prompts).clone();
+    assert_eq!(releases.get(), 0);
+}
+
+#[test]
 fn display_callbacks_and_decorators_borrow_local_state_without_constraining_values() {
     use choisir::theme::{DisplayRole, MinimalTheme, ThemeDecorator};
     let home = String::from("/home/demo");

@@ -91,3 +91,7 @@ required-features = ["regex"]
 [[example]]
 name = "scripted_session"
 required-features = ["testing"]
+
+[dev-dependencies]
+# The lifecycle API is progress-library agnostic; only its runnable integration example uses indicatif.
+indicatif = "0.18"
