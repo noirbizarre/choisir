@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0](https://github.com/noirbizarre/choisir/compare/0.2.0..0.3.0) - 2026-11-29
+
+### 💫 Features
+
+- Add payload-free error classification - ([a412fbc](https://github.com/noirbizarre/choisir/commit/a412fbcecf5895f1bf08cb3aaed72c52468d97e4))
+- Add shared prompt lifecycle guards - ([a9560db](https://github.com/noirbizarre/choisir/commit/a9560db4befda6d68e5fe8a9eaf140f1f559c67b))
+- Add semantic scripted sessions for widget testing - ([9a68bd8](https://github.com/noirbizarre/choisir/commit/9a68bd8c567288e3fa1c1bfa87b4f88739fcf622))
+- Add composable theme decorators and display transformations - ([d61f638](https://github.com/noirbizarre/choisir/commit/d61f638dfbc7eb4ac1c303d7b3657ffe513b75a6))
+- Support configurable reporting for selection widgets - ([af39e77](https://github.com/noirbizarre/choisir/commit/af39e77f1720ae33def9a72721411596b9a89d6e))
+- Add associated shortcuts and advanced selection navigation - ([78823bd](https://github.com/noirbizarre/choisir/commit/78823bd4dce2b0e5e550edc240be942cf1d24fca))
+- Add input constraints with hints and length counters - ([bf0b771](https://github.com/noirbizarre/choisir/commit/bf0b7711f4afecd5234f106b50532e1d2068560e))
+- Add below placement and keep confirmation buttons together - ([35e9ca6](https://github.com/noirbizarre/choisir/commit/35e9ca69b165c9ed3e101cd7f9f6078361d6dc7c))
+
 ## [0.2.0](https://github.com/noirbizarre/choisir/compare/0.1.0..0.2.0) - 2026-11-28
 
 ### 💫 Features
