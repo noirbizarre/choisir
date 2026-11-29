@@ -8,6 +8,10 @@ use crate::{
         clean, isolated, plain_boundaries,
         text::{ellipsize, truncate, wrapped_lines},
     },
+    theme::{
+        DisplayRole,
+        display::{self, DisplayText},
+    },
 };
 use dialoguer::theme::Theme;
 
@@ -19,6 +23,7 @@ pub(super) struct InputFrame {
 }
 
 pub(super) struct View<'a> {
+    pub display_text: DisplayText<'a>,
     pub prompt: &'a PromptMetadata,
     pub layout: &'a PromptLayout,
     pub theme: &'a dyn Theme,
@@ -35,8 +40,12 @@ impl View<'_> {
         let mut summary = String::new();
         self.theme.format_input_prompt_selection(
             &mut summary,
-            &clean(&self.prompt.question),
-            &clean(text),
+            &display::text(
+                self.display_text,
+                DisplayRole::Question,
+                &self.prompt.question,
+            ),
+            &display::text(self.display_text, DisplayRole::AcceptedAnswer, text),
         )?;
         Ok(Some(wrapped_lines(&summary, cols.saturating_sub(1))))
     }
@@ -119,7 +128,7 @@ impl View<'_> {
             }
         }
         blocks.keybindings(keys, self.layout, width, wrap);
-        let mut question = blocks.question(self.prompt, self.layout);
+        let mut question = blocks.question(self.prompt, self.layout, self.display_text);
         if self.constraints.counter == CounterPosition::Prompt
             && let Some(counter) = counter
         {
@@ -137,12 +146,21 @@ impl View<'_> {
             InputPosition::Inline => false,
             InputPosition::Below => true,
         };
-        let mut hint =
-            if self.show_default && self.layout.input_default_display == DefaultDisplay::Hint {
-                self.default_text
-            } else {
-                None
-            };
+        // Keep preview replacements local: accepting a default and counters still use the original value.
+        let preview = if self.show_default
+            && (editor.buffer.is_empty()
+                || self.layout.input_default_display == DefaultDisplay::Hint)
+        {
+            self.default_text
+                .map(|text| display::text(self.display_text, DisplayRole::DefaultPreview, text))
+        } else {
+            None
+        };
+        let mut hint = if self.layout.input_default_display == DefaultDisplay::Hint {
+            preview.as_deref()
+        } else {
+            None
+        };
         let mut prefix = self.prefix(&question, below, hint, width)?;
         if !below
             && prefix
@@ -170,7 +188,7 @@ impl View<'_> {
             && self.show_default
             && self.layout.input_default_display == DefaultDisplay::Ghost;
         let (text, cursor) = if ghost {
-            let text = ellipsize(self.default_text.unwrap_or(""), capacity);
+            let text = ellipsize(preview.as_deref().unwrap_or(""), capacity);
             (
                 isolated(&self.layout.input_ghost_style.apply_to(text).to_string()),
                 0,

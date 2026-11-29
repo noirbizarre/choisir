@@ -26,6 +26,37 @@ impl Theme for CustomTheme {}
 struct OwnedValue;
 
 #[test]
+fn display_callbacks_and_decorators_borrow_local_state_without_constraining_values() {
+    use choisir::theme::{DisplayRole, MinimalTheme, ThemeDecorator};
+    let home = String::from("/home/demo");
+    let display = |role, text: &str| match role {
+        DisplayRole::Question
+        | DisplayRole::OptionLabel
+        | DisplayRole::DefaultPreview
+        | DisplayRole::AcceptedAnswer => text.replace(&home, "~"),
+        _ => text.to_owned(),
+    };
+    let base = MinimalTheme::new();
+    let theme = ThemeDecorator::new(&base).on_select_item(|base, writer, text, active| {
+        base.format_select_prompt_item(writer, text, active)
+    });
+    let _ = Select::new()
+        .item(OwnedValue, "Owned")
+        .with_theme(&theme)
+        .display_text(&display);
+    let _ = MultiSelect::new()
+        .item(OwnedValue, "Owned")
+        .display_text(&display);
+    let _ = Input::<String>::new().display_text(&display);
+    let _ = Confirm::new().display_text(&display).clone();
+    let _ = <Confirm<'_> as Default>::default().display_text(&display);
+    #[cfg(feature = "dialoguer-password")]
+    let _ = dialoguer::Password::with_theme(&theme).with_prompt("Password");
+    #[cfg(feature = "dialoguer-fuzzy-select")]
+    let _ = dialoguer::FuzzySelect::with_theme(&theme).item("Choice");
+}
+
+#[test]
 fn selection_reporting_builders_preserve_unconstrained_values_and_all_interaction_signatures() {
     type OptionalMany = choisir::Result<Option<Vec<OwnedValue>>>;
     let _ = Select::new()

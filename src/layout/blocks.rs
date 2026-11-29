@@ -105,8 +105,17 @@ impl Blocks {
             self.place(text, layout.keybindings_position, width, wrap);
         }
     }
-    pub fn question(&self, prompt: &PromptMetadata, layout: &PromptLayout) -> String {
-        let mut question = clean(&prompt.question);
+    pub fn question(
+        &self,
+        prompt: &PromptMetadata,
+        layout: &PromptLayout,
+        display: crate::theme::display::DisplayText<'_>,
+    ) -> String {
+        let mut question = crate::theme::display::text(
+            display,
+            crate::theme::DisplayRole::Question,
+            &prompt.question,
+        );
         let separator = clean(&layout.help_separator);
         for part in &self.inline {
             if !question.is_empty() {

@@ -281,12 +281,15 @@ project belongs in the template, not here.
 
 ## Selection-specific validation
 
-The `fuzzy` and `regex` features must remain optional. Alongside the normal Rust checks, use:
+The `fuzzy`, `regex` and Dialoguer theme compatibility features must remain optional.
+Alongside the normal Rust checks, use:
 
 ```bash
 mise exec -- cargo nextest run --all-targets --no-default-features
 mise exec -- cargo nextest run --all-targets --no-default-features --features fuzzy
 mise exec -- cargo nextest run --all-targets --no-default-features --features regex
+mise exec -- cargo nextest run --all-targets --no-default-features --features dialoguer-password
+mise exec -- cargo nextest run --all-targets --no-default-features --features dialoguer-fuzzy-select
 mise exec -- cargo nextest run --all-targets --all-features
 mise exec -- cargo test --doc --all-features
 mise exec -- cargo doc --no-deps --all-features
@@ -296,6 +299,12 @@ mise exec -- cargo tree --no-default-features -e normal
 The last command must not include regex, Frizbee, fuzzy-matcher or Indicatif. All-target testing compiles the
 examples, including fuzzy examples when enabled. State transitions, key decoding and frame layout have
 deterministic unit tests; public API tests do not require a real terminal.
+`ThemeDecorator` must forward all unconditional hooks and each explicitly enabled upstream hook family.
+Sentinel tests in `src/theme/decorator_tests.rs` distinguish exact delegation from inherited trait defaults.
+`fuzzy-matcher` is permitted only for the upstream `dialoguer-fuzzy-select` compatibility feature; choisir's
+own `fuzzy` feature must remain Frizbee-only. Also check both compatibility features together.
+Logical display callbacks run on sanitized content before composition; never transform source values,
+search data, editable drafts, context ANSI or layout boundaries. They may be reevaluated for page measurement.
 Advanced selection tests cover item-associated shortcut validation, Vim/search precedence, row-budget page
 targets and opt-in description matching. Paging uses the last successfully drawn geometry; keep measurement
 bounded to neighboring viewports and preserve hidden checks and original-order result extraction.
@@ -326,7 +335,8 @@ mise run demo constraints     # Build examples, validate tapes and regenerate on
 
 Demo names are `select`, `select-fuzzy`, `multi-select`, `constraints`, `minimal-theme`, `dialoguer-prompts`, `inline-confirm`,
 `prompt-layouts`, `layout-constraints`, `description-layouts`, `described-multi-select`, `input-ghost`,
-`input-validation`, `input-layouts`, `input-constraints`, `item-shortcuts`, `advanced-selection` and `selection-reporting`.
+`input-validation`, `input-layouts`, `input-constraints`, `item-shortcuts`, `advanced-selection`, `selection-reporting`
+and `display-text`.
 Both recording tasks build all examples
 with all features enabled before recording. Use `mise run examples:build` to build examples on their own, and
 `mise run example <name>` to run any example interactively; `mise run example --help` lists the available names.

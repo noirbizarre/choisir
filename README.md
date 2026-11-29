@@ -37,9 +37,11 @@ cargo add choisir --features regex
 
 Rust **1.89+**, edition 2024. No default features. The `fuzzy` feature adds
 [Frizbee](https://github.com/saghen/frizbee) (crate name `frizbee`); without it Frizbee is not compiled.
-Dialoguer's `fuzzy-select` feature and `fuzzy-matcher` are not used.
+Choisir's fuzzy search does not use Dialoguer's `fuzzy-select` feature or `fuzzy-matcher`.
 The independent `regex` feature enables Input pattern constraints using Rust's `regex` crate.
 Neither regex nor Frizbee is compiled without its feature.
+Theme forwarding for upstream Dialoguer Password/FuzzySelect has separate opt-in compatibility features;
+`dialoguer-fuzzy-select` enables upstream `fuzzy-matcher` without changing choisir's search backend.
 
 ## Usage
 
@@ -617,12 +619,12 @@ Run `mise run example dialoguer_prompts` to see Dialoguer Input alongside choisi
 
 #### Custom label formatting
 
-For different colors, change MinimalTheme's style fields. For different formatting within a label, implement
-Dialoguer's `Theme` item hooks and delegate the finished label to a wrapped MinimalTheme. The
+For different colors, change MinimalTheme's style fields. For different formatting within a label, use
+`theme::ThemeDecorator` to override the relevant hooks and inherit the remaining behavior. The
 [`custom_theme` example](examples/custom_theme.rs) colors only a checked service's name green; its annotation
 stays neutral, dim and italic, while the preset supplies the yellow focus marker and styled checkbox.
 Those intentional label parts participate in search and summaries. Use `item_with_description` for explanatory
-text that should instead remain separate, independently styled, and excluded from search and summaries.
+text that should instead remain separate, independently styled, excluded from search by default and omitted from summaries.
 
 Set the wrapped theme's base label styles to neutral so it does not color the whole label:
 
@@ -637,12 +639,78 @@ let base = MinimalTheme {
 ```
 
 Apply custom formatting **inside the Theme hook**: option labels are sanitized before being passed to the theme.
-Formatting created by the hook is preserved, including inline console styles. Explicitly delegate prompt and
-answer-summary hooks too; implementing Theme for a wrapper does not automatically forward its methods.
+Formatting created by the hook is preserved, including inline console styles. A decorator forwards every
+unmodified supported hook to the same hook on its borrowed base, avoiding accidental Dialoguer defaults:
+
+```rust
+use choisir::theme::{MinimalTheme, ThemeDecorator};
+
+let base = MinimalTheme::new();
+let theme = ThemeDecorator::new(&base).on_error(|base, writer, error| {
+    base.format_error(writer, &format!("Please retry: {error}"))
+});
+```
+
+Overrides receive the immediate base, original writer and original hook arguments and return `fmt::Result`.
+They can borrow local state; repeated registrations replace that hook's override, and decorators can be nested.
+Forwarding is **exact-hook**: `on_prompt` does not intercept a separately forwarded Select heading, nor does
+`on_input_selection` implicitly override Select summaries. Use the corresponding hook or logical roles below.
+Raw hooks are trusted formatters: their arguments may already contain styled context, highlights and
+layout-owned newlines/private boundaries. Preserve that structure when forwarding.
+
+All 15 unconditional Dialoguer 0.12 hooks are supported. Enable `dialoguer-password` to forward the two Password
+hooks, or `dialoguer-fuzzy-select` for the two upstream FuzzySelect hooks. Each also exposes matching override
+builders. Enable the corresponding **choisir** feature even if Dialoguer features are enabled elsewhere through
+Cargo feature unification; otherwise exact optional-hook forwarding is outside the helper's guarantee.
+These compatibility features do not add choisir Password/FuzzySelect widgets or replace Frizbee.
 
 ```bash
 mise run example custom_theme
 ```
+
+#### Logical display-text transformations
+
+All four choisir widgets accept `.display_text(&callback)` for plain-text replacements before styling/layout.
+This is distinct from raw Theme overrides and is the safe place for application-owned path abbreviation:
+
+```rust
+use choisir::{Input, theme::DisplayRole};
+
+let home = String::from("/home/demo");
+let display = |role, text: &str| match role {
+    DisplayRole::AcceptedAnswer => format!("accepted {}", text.replace(&home, "~")),
+    _ => text.replace(&home, "~"),
+};
+let input = Input::new().with_prompt("Directory under /home/demo")
+    .default("/home/demo/projects".to_owned()).display_text(&display);
+```
+
+| Role | Logical content |
+| --- | --- |
+| `Question` | The question alone, during interaction and in accepted summaries. |
+| `OptionLabel` | Interactive Select/MultiSelect labels before match highlighting. |
+| `DefaultPreview` | Input ghost or Hint text, never the actual default. |
+| `AcceptedAnswer` | Each selected original label, or Input's original accepted reporting text. |
+
+Callback input and output are sanitized plain text; ordinary spaces remain. Help, descriptions, counters,
+guidance, errors, live editable text and prefill are not rewritten. The callback never receives renderer-owned
+newlines or private markers, so Below Input/Confirm structure and cursor placement stay intact. Confirm's
+boolean/button wording remains theme-owned; use its focused raw hook overrides when needed.
+
+Transformations affect display copies only: values, typed defaults, validators, constraints, length counters,
+selection identity and searchable source text remain original. Highlights are recomputed on replacements;
+an original-source match removed by abbreviation can remain visible without a highlighted match. Accepted
+answers start from original reporting text, not already-transformed labels/previews. `report(false)` skips
+summary transformations as well as summary hooks/output.
+
+Callbacks must produce predictable results and may run repeatedly for redraw, resize and page measurement.
+They borrow local state without a `'static`, Clone or Send/Sync requirement. Logical callbacks apply to choisir
+widgets; direct Dialoguer consumers can use the decorator's raw overrides instead. The library supplies no
+path abbreviation or credential classification policy.
+
+Run `mise run example display_text` to compare abbreviated previews with original returned values and search data.
+
+![Role-aware display rewriting, original search data and unmodified typed defaults](docs/assets/display-text.gif)
 
 #### Terminal interaction
 

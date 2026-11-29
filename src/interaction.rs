@@ -98,11 +98,12 @@ pub(crate) fn finish<T>(
     let accepted = result?;
     cleanup?;
     if accepted && context.report {
-        write(&render::summary(
+        write(&render::summary_with_display(
             items,
             state,
             &context.prompt.question,
             context.theme,
+            context.display_text,
         )?)?;
     }
     Ok(accepted)
@@ -179,6 +180,7 @@ mod tests {
                 ..Default::default()
             };
             let context = RenderContext {
+                display_text: None,
                 report: true,
                 prompt: &metadata,
                 layout: &layout,
@@ -270,6 +272,65 @@ mod tests {
     }
 
     #[test]
+    fn summary_transformations_use_each_original_answer_and_are_skipped_with_reporting_or_acceptance_disabled()
+     {
+        use crate::theme::DisplayRole;
+        let items = items();
+        let mut state = State::new(&items, SearchMode::Disabled, true, 0, items.len(), 0);
+        state.selected[0] = true;
+        state.selected[2] = true;
+        let metadata = PromptMetadata {
+            question: "Q".into(),
+            help: None,
+        };
+        let layout = PromptLayout::default();
+        for report in [false, true] {
+            for accepted in [false, true] {
+                let calls = RefCell::new(Vec::new());
+                let display = |role, text: &str| {
+                    calls.borrow_mut().push((role, text.to_owned()));
+                    text.to_owned()
+                };
+                let context = RenderContext {
+                    display_text: Some(&display),
+                    report,
+                    prompt: &metadata,
+                    layout: &layout,
+                    theme: &SimpleTheme,
+                    counter: CounterPosition::None,
+                };
+                let mut previous = 5;
+                assert_eq!(
+                    finish(
+                        &items,
+                        &state,
+                        &context,
+                        &mut previous,
+                        Ok(accepted),
+                        |_| Ok(()),
+                        |_| Ok(())
+                    )
+                    .unwrap(),
+                    accepted
+                );
+                assert_eq!(previous, 0);
+                if report && accepted {
+                    assert_eq!(
+                        *calls.borrow(),
+                        [
+                            (DisplayRole::Question, "Q".into()),
+                            (DisplayRole::AcceptedAnswer, "Alpha".into()),
+                            (DisplayRole::AcceptedAnswer, "Gamma".into())
+                        ]
+                    );
+                } else {
+                    assert!(calls.borrow().is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn reporting_disabled_skips_failing_summary_hooks_but_always_clears_the_frame() {
         use std::fmt;
         struct BrokenSummaries {
@@ -314,6 +375,7 @@ mod tests {
                         multiple: Cell::new(0),
                     };
                     let context = RenderContext {
+                        display_text: None,
                         report,
                         prompt: &metadata,
                         layout: &layout,
@@ -386,6 +448,7 @@ mod tests {
                 let metadata = PromptMetadata { question: "Package".into(), help: Some("Choose at least one package from the list; selections stay stable while filtering.".into()) };
                 let layout = PromptLayout::default();
                 let context = RenderContext {
+                    display_text: None,
                     report,
                     prompt: &metadata,
                     layout: &layout,
@@ -495,6 +558,7 @@ mod tests {
                         ..Default::default()
                     };
                     let context = RenderContext {
+                        display_text: None,
                         report,
                         prompt: &metadata,
                         layout: &layout,
@@ -601,6 +665,7 @@ mod tests {
             ..Default::default()
         };
         let context = RenderContext {
+            display_text: None,
             report: false,
             prompt: &metadata,
             layout: &layout,
@@ -637,6 +702,7 @@ mod tests {
             let metadata = PromptMetadata::default();
             let layout = PromptLayout::default();
             let context = RenderContext {
+                display_text: None,
                 report,
                 prompt: &metadata,
                 layout: &layout,
@@ -711,6 +777,7 @@ mod tests {
                 };
                 let theme = crate::theme::MinimalTheme::new();
                 let context = RenderContext {
+                    display_text: None,
                     report: true,
                     prompt: &metadata,
                     layout: &layout,
@@ -772,6 +839,7 @@ mod tests {
                         ..Default::default()
                     };
                     let context = RenderContext {
+                        display_text: None,
                         report,
                         prompt: &metadata,
                         layout: &layout,

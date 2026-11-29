@@ -33,6 +33,8 @@ checks is a comment, and it will be violated.
     enforced by `src/input/tests.rs` and `tests/public_api.rs`; regex APIs/tests are feature-gated.
 11. **Associated shortcuts follow owned definitions; page navigation and field search preserve original identities** —
     enforced by widget extraction, keyboard, renderer and session tests.
+12. **Display transformations leave source data/structure intact; theme decoration forwards every supported hook exactly**
+    — enforced by `src/theme/decorator_tests.rs` and display/layout/Input/widget tests.
 
 ## Layout
 

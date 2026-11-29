@@ -8,10 +8,15 @@ use crate::{
     },
     search::{Matches, highlight},
     state::{Item, NavigationGeometry, State},
+    theme::{
+        DisplayRole,
+        display::{self, DisplayText},
+    },
 };
 use dialoguer::theme::Theme;
 
 pub(crate) struct RenderContext<'a> {
+    pub display_text: DisplayText<'a>,
     pub report: bool,
     pub prompt: &'a PromptMetadata,
     pub layout: &'a PromptLayout,
@@ -36,8 +41,6 @@ pub enum CounterPosition {
     /// Prefix footer keyboard help, or display independently in the footer when hints are moved/hidden.
     Footer,
 }
-
-pub(crate) use crate::layout::clean;
 
 fn help(state: &State, compact: bool, inline: bool) -> String {
     let mut bindings = vec![(if inline { "←→" } else { "↑↓" }, "move")];
@@ -191,7 +194,7 @@ fn prepare<T>(
         width,
         wrap || state.vim_enabled() || (state.page_navigation && !inline),
     );
-    let question = blocks.question(context.prompt, layout);
+    let question = blocks.question(context.prompt, layout, context.display_text);
     let below = state.confirmation.is_some() && layout.confirm_position == ConfirmPosition::Below;
     let mut heading = String::new();
     if let Some(confirmation) = &state.confirmation {
@@ -297,6 +300,7 @@ pub(crate) fn frame<T>(
         items,
         state,
         &RenderContext {
+            display_text: None,
             report: true,
             prompt: &metadata,
             layout: &layout,
@@ -381,7 +385,11 @@ pub(crate) fn frame_with_navigation<T>(
     let match_style = console::Style::new().for_stderr().yellow();
     let mut option = |i: usize| -> Result<Vec<String>> {
         let mut text = String::new();
-        let label = clean(&items[i].label);
+        let label = display::text(
+            context.display_text,
+            DisplayRole::OptionLabel,
+            &items[i].label,
+        );
         let indices = if state.search_fields.label() {
             matches.indices(&label)
         } else {
@@ -503,17 +511,29 @@ pub(crate) fn frame_with_navigation<T>(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn summary<T>(
     items: &[Item<T>],
     state: &State,
     prompt: &str,
     theme: &dyn Theme,
 ) -> Result<String> {
+    summary_with_display(items, state, prompt, theme, None)
+}
+
+pub(crate) fn summary_with_display<T>(
+    items: &[Item<T>],
+    state: &State,
+    prompt: &str,
+    theme: &dyn Theme,
+    display: DisplayText<'_>,
+) -> Result<String> {
     let mut text = String::new();
+    let prompt = display::text(display, DisplayRole::Question, prompt);
     if state.confirmation.is_some() {
         theme.format_confirm_prompt_selection(
             &mut text,
-            &clean(prompt),
+            &prompt,
             state.active.map(|index| index == 0),
         )?;
         return Ok(text);
@@ -523,12 +543,16 @@ pub(crate) fn summary<T>(
             .iter()
             .zip(&state.selected)
             .filter(|(_, s)| **s)
-            .map(|(i, _)| clean(&i.label))
+            .map(|(i, _)| display::text(display, DisplayRole::AcceptedAnswer, &i.label))
             .collect();
         let refs: Vec<_> = labels.iter().map(String::as_str).collect();
-        theme.format_multi_select_prompt_selection(&mut text, &clean(prompt), &refs)?;
+        theme.format_multi_select_prompt_selection(&mut text, &prompt, &refs)?;
     } else if let Some(i) = state.active {
-        theme.format_select_prompt_selection(&mut text, &clean(prompt), &clean(&items[i].label))?;
+        theme.format_select_prompt_selection(
+            &mut text,
+            &prompt,
+            &display::text(display, DisplayRole::AcceptedAnswer, &items[i].label),
+        )?;
     }
     Ok(text)
 }
@@ -559,6 +583,7 @@ mod tests {
             items,
             state,
             &super::RenderContext {
+                display_text: None,
                 report: true,
                 prompt: &crate::layout::PromptMetadata::default(),
                 layout,

@@ -3,7 +3,7 @@ use crate::{
     layout::PromptMetadata,
     render::RenderContext,
     state::{Item, State, validate, validate_shortcuts},
-    theme::DEFAULT_THEME,
+    theme::{DEFAULT_THEME, DisplayRole, display::DisplayText},
 };
 use console::Term;
 use dialoguer::theme::Theme;
@@ -29,6 +29,7 @@ struct Options<'a, T> {
     page_navigation: bool,
     search_fields: SearchFields,
     report: bool,
+    display_text: DisplayText<'a>,
 }
 
 impl<T> Default for Options<'_, T> {
@@ -51,6 +52,7 @@ impl<T> Default for Options<'_, T> {
             page_navigation: false,
             search_fields: SearchFields::Label,
             report: true,
+            display_text: None,
         }
     }
 }
@@ -232,6 +234,16 @@ macro_rules! shared {
                 self.options.report = report;
                 self
             }
+            /// Transform logical display copies before styling/layout, without changing search sources or values.
+            /// Both callback input/output are sanitized plain text. Results must be predictable across redraws
+            /// and page measurements. Help, descriptions and renderer-owned structure are not passed in.
+            pub fn display_text(
+                mut self,
+                transform: &'a dyn Fn(DisplayRole, &str) -> String,
+            ) -> Self {
+                self.options.display_text = Some(transform);
+                self
+            }
             /// Interact on stderr. Cancellation returns Error::Cancelled.
             ///
             /// # Errors
@@ -261,6 +273,7 @@ macro_rules! shared {
                 let mut o = self.options;
                 let mut state = o.state($multiple)?;
                 let context = RenderContext {
+                    display_text: o.display_text,
                     report: o.report,
                     prompt: &o.prompt,
                     layout: &o.layout,
@@ -396,6 +409,100 @@ mod tests {
     struct Token(u32);
 
     #[test]
+    fn display_replacements_do_not_change_search_sources_duplicate_identity_or_original_answers() {
+        use crate::theme::{DisplayRole, MinimalTheme, ThemeDecorator};
+        let base = MinimalTheme::new();
+        let seen = std::cell::RefCell::new(Vec::new());
+        let theme = ThemeDecorator::new(&base).on_select_item(|base, writer, text, active| {
+            // The original query was removed by replacement, so no stale source offsets may color the label.
+            assert_eq!(text, "same display");
+            base.format_select_prompt_item(writer, text, active)
+        });
+        let display = |role, text: &str| {
+            seen.borrow_mut().push((role, text.to_owned()));
+            match role {
+                DisplayRole::OptionLabel => "same display".into(),
+                DisplayRole::AcceptedAnswer => format!("accepted:{text}"),
+                _ => text.to_owned(),
+            }
+        };
+        let mut o = Select::new()
+            .with_theme(&theme)
+            .with_prompt("Pick")
+            .display_text(&display)
+            .item(Token(7), "/home/demo/alpha")
+            .item(Token(9), "/home/demo/alpha")
+            .default(1)
+            .search(SearchMode::Typeahead)
+            .options;
+        let mut state = o.state(false).unwrap();
+        let context = RenderContext {
+            display_text: o.display_text,
+            report: o.report,
+            prompt: &o.prompt,
+            layout: &o.layout,
+            theme: o.theme,
+            counter: o.counter,
+        };
+        let mut keys = [
+            Key::Char('h'),
+            Key::Char('o'),
+            Key::Char('m'),
+            Key::Char('e'),
+            Key::Enter,
+        ]
+        .into_iter();
+        let result = interaction::drive(
+            &o.items,
+            &mut state,
+            || Ok(keys.next().unwrap()),
+            |state| {
+                assert_eq!(state.visible, [0, 1]);
+                let rows = crate::render::frame_configured(&o.items, state, &context, 24, 90)?;
+                assert_eq!(
+                    rows.iter()
+                        .filter(|row| console::strip_ansi_codes(row).contains("same display"))
+                        .count(),
+                    2
+                );
+                Ok(())
+            },
+        );
+        let mut previous = 4;
+        let mut summary = String::new();
+        assert!(
+            interaction::finish(
+                &o.items,
+                &state,
+                &context,
+                &mut previous,
+                result,
+                |_| Ok(()),
+                |text| {
+                    summary = text.to_owned();
+                    Ok(())
+                }
+            )
+            .unwrap()
+        );
+        let accepted_identity = state.active;
+        assert_eq!(accepted_identity, Some(1));
+        assert!(console::strip_ansi_codes(&summary).contains("accepted:/home/demo/alpha"));
+        assert!(
+            seen.borrow()
+                .contains(&(DisplayRole::AcceptedAnswer, "/home/demo/alpha".into()))
+        );
+        state.apply(crate::keyboard::Action::Escape, &o.items);
+        for c in "same".chars() {
+            state.apply(crate::keyboard::Action::Text(c), &o.items);
+        }
+        assert!(state.visible.is_empty());
+        // Restore only the original identity for consuming extraction, never look up by duplicate display text.
+        state.active = accepted_identity;
+        assert_eq!(Select::extract(o.items, &state).0, 9);
+    }
+
+    #[test]
     fn reporting_policy_does_not_change_owned_values_or_filtered_multi_result_order() {
         for setting in [None, Some(true), Some(false)] {
             let mut single = Select::new()
@@ -411,6 +518,7 @@ mod tests {
             let mut state = o.state(false).unwrap();
             assert!(state.confirmation.is_none());
             let context = RenderContext {
+                display_text: o.display_text,
                 report: o.report,
                 prompt: &o.prompt,
                 layout: &o.layout,
@@ -469,6 +577,7 @@ mod tests {
             let mut state = o.state(true).unwrap();
             assert!(state.confirmation.is_none());
             let context = RenderContext {
+                display_text: o.display_text,
                 report: o.report,
                 prompt: &o.prompt,
                 layout: &o.layout,
@@ -559,6 +668,7 @@ mod tests {
                         }
                     );
                     let context = RenderContext {
+                        display_text: o.display_text,
                         report: o.report,
                         prompt: &o.prompt,
                         layout: &o.layout,
@@ -643,6 +753,7 @@ mod tests {
         }
         let mut state = o.state(true).unwrap();
         let context = RenderContext {
+            display_text: o.display_text,
             report: o.report,
             prompt: &o.prompt,
             layout: &o.layout,
@@ -759,6 +870,7 @@ mod tests {
             .options;
         let mut state = State::new(&o.items, o.search, false, 0, 2, o.default);
         let context = RenderContext {
+            display_text: o.display_text,
             report: o.report,
             prompt: &o.prompt,
             layout: &o.layout,
@@ -822,6 +934,7 @@ mod tests {
                         assert_eq!(state.visible, [1]);
                         assert!(state.selected[0] && state.selected[2]);
                         let context = RenderContext {
+                            display_text: o.display_text,
                             report: o.report,
                             prompt: &o.prompt,
                             layout: &o.layout,

@@ -59,7 +59,7 @@ fn plain(frame: &view::InputFrame) -> Vec<String> {
         .collect()
 }
 
-fn constrained_view<'a>(input: &'a mut Input<'_, String>) -> view::View<'a> {
+fn constrained_view<'a, T>(input: &'a mut Input<'_, T>) -> view::View<'a> {
     let constraints = input.constraints.prepare(input.default.as_ref()).unwrap();
     view::View {
         prompt: &input.prompt,
@@ -67,8 +67,187 @@ fn constrained_view<'a>(input: &'a mut Input<'_, String>) -> view::View<'a> {
         theme: input.theme,
         default_text: input.default_text.as_deref(),
         show_default: input.show_default,
+        display_text: input.display_text,
         constraints,
     }
+}
+
+#[test]
+fn display_previews_and_answers_do_not_change_defaults_constraints_counters_or_returned_values() {
+    use crate::theme::DisplayRole;
+    let original = "/home/demo/project";
+    for mode in [DefaultDisplay::Ghost, DefaultDisplay::Hint] {
+        let calls = RefCell::new(Vec::new());
+        let display = |role, text: &str| {
+            assert!(!text.contains(['\n', '\u{1e}', '\x1b']));
+            calls.borrow_mut().push((role, text.to_owned()));
+            match role {
+                DisplayRole::Question => "Shown".to_owned(),
+                DisplayRole::DefaultPreview => "~".to_owned(),
+                DisplayRole::AcceptedAnswer => format!("accepted({text})"),
+                _ => text.to_owned(),
+            }
+        };
+        let mut input = Input::new()
+            .with_prompt("Original question")
+            .default(original.to_owned())
+            .min_length(18)
+            .max_length(18)
+            .counter(CounterPosition::Prompt)
+            .display_text(&display)
+            .layout(PromptLayout {
+                input_position: InputPosition::Below,
+                input_default_display: mode,
+                ..layout()
+            });
+        let view = constrained_view(&mut input);
+        let mut editor = Editor::new(String::new());
+        let frame = view.frame(&mut editor, 24, 90).unwrap();
+        let rows = plain(&frame);
+        assert_eq!(rows[0], "Shown 18/18");
+        assert!(rows[frame.cursor_row].contains('~'));
+        assert!(!rows.join("\n").contains(original));
+        assert!(editor.buffer.is_empty());
+        assert_eq!(view.constraints.count(""), ("18/18".to_owned(), true));
+        assert_eq!(view.default_text, Some(original));
+        assert_eq!(
+            calls
+                .borrow()
+                .iter()
+                .filter(|(role, _)| *role == DisplayRole::DefaultPreview)
+                .count(),
+            1
+        );
+        let summary = view
+            .summary(original, true, 90)
+            .unwrap()
+            .unwrap()
+            .join("\n");
+        assert!(
+            console::strip_ansi_codes(&summary).contains("Shown · accepted(/home/demo/project)")
+        );
+        assert!(
+            calls
+                .borrow()
+                .contains(&(DisplayRole::AcceptedAnswer, original.to_owned()))
+        );
+        calls.borrow_mut().clear();
+        assert!(view.summary(original, false, 90).unwrap().is_none());
+        assert!(calls.borrow().is_empty());
+        let answer = simulate(input, vec![Key::Enter]).unwrap().unwrap();
+        assert_eq!(answer.value, original);
+        assert_eq!(answer.text, original);
+    }
+}
+
+#[test]
+fn transformed_prefix_retries_preserve_live_drafts_unicode_cursor_geometry_and_cleanup() {
+    use crate::theme::DisplayRole;
+    for mode in [DefaultDisplay::Ghost, DefaultDisplay::Hint] {
+        let calls = RefCell::new(Vec::new());
+        let display = |role, text: &str| {
+            calls.borrow_mut().push(role);
+            match role {
+                DisplayRole::Question => "A longer question 界\n\u{1e}".to_owned(),
+                DisplayRole::DefaultPreview => "A longer preview 界".to_owned(),
+                _ => text.to_owned(),
+            }
+        };
+        let mut input = Input::new()
+            .with_prompt("Question")
+            .default("original default".to_owned())
+            .display_text(&display)
+            .layout(PromptLayout {
+                input_position: InputPosition::Inline,
+                input_default_display: mode,
+                ..layout()
+            });
+        let view = constrained_view(&mut input);
+        for initial in ["", "e\u{301}界 draft"] {
+            let mut editor = Editor::new(initial.to_owned());
+            for rows in 1usize..6 {
+                for cols in 1usize..32 {
+                    calls.borrow_mut().clear();
+                    let frame = view.frame(&mut editor, rows, cols).unwrap();
+                    assert_eq!(editor.buffer, initial);
+                    assert!(frame.cursor_row < frame.rows.len() && frame.cursor_column < cols);
+                    assert!(frame.rows.len() <= rows.saturating_sub(1).max(1));
+                    assert!(
+                        frame.rows.iter().all(|row| !row.contains('\u{1e}')
+                            && console::measure_text_width(row) < cols)
+                    );
+                    assert_eq!(
+                        calls
+                            .borrow()
+                            .iter()
+                            .filter(|role| **role == DisplayRole::Question)
+                            .count(),
+                        1
+                    );
+                    assert_eq!(
+                        calls
+                            .borrow()
+                            .iter()
+                            .filter(|role| **role == DisplayRole::DefaultPreview)
+                            .count(),
+                        usize::from(initial.is_empty() || mode == DefaultDisplay::Hint)
+                    );
+                }
+            }
+            let events = RefCell::new(Vec::new());
+            let mut session = session::Session::new(|op| {
+                events.borrow_mut().push(format!("{op:?}"));
+                Ok(())
+            });
+            session
+                .draw(&view.frame(&mut editor, 24, 90).unwrap())
+                .unwrap();
+            session
+                .draw(&view.frame(&mut editor, 10, 25).unwrap())
+                .unwrap();
+            session.finish(None).unwrap();
+            assert!(events.borrow().iter().any(|op| op == "Clear"));
+        }
+    }
+}
+
+#[test]
+fn display_transforms_preserve_multiline_theme_output_and_its_trailing_editable_origin() {
+    use crate::theme::{DisplayRole, ThemeDecorator};
+    struct Multiline;
+    impl Theme for Multiline {
+        fn format_input_prompt(
+            &self,
+            writer: &mut dyn fmt::Write,
+            question: &str,
+            _: Option<&str>,
+        ) -> fmt::Result {
+            assert!(question.ends_with('\n'));
+            writeln!(writer, "custom\n<{question}>")
+        }
+    }
+    let display = |role, text: &str| match role {
+        DisplayRole::Question => "Shown".to_owned(),
+        DisplayRole::DefaultPreview => "~".to_owned(),
+        _ => text.to_owned(),
+    };
+    let theme = ThemeDecorator::new(&Multiline);
+    let mut input = Input::with_theme(&theme)
+        .with_prompt("Owner")
+        .default("original".to_owned())
+        .display_text(&display)
+        .layout(PromptLayout {
+            input_position: InputPosition::Below,
+            ..layout()
+        });
+    let view = constrained_view(&mut input);
+    let mut editor = Editor::new(String::new());
+    let frame = view.frame(&mut editor, 24, 90).unwrap();
+    assert_eq!(plain(&frame), ["custom", "<Shown", ">", "~"]);
+    assert_eq!((frame.cursor_row, frame.cursor_column), (3, 0));
+    editor.apply(InputAction::Insert('x'));
+    let frame = view.frame(&mut editor, 24, 90).unwrap();
+    assert_eq!(plain(&frame).last().unwrap(), "x");
 }
 
 #[test]
@@ -573,12 +752,27 @@ fn typed_values_need_neither_clone_nor_formatting_when_no_default_is_configured(
             text.parse().map(Self)
         }
     }
-    let answer = simulate(
-        Input::<Parsed>::new().with_initial_text("007"),
-        vec![Key::Enter],
-    )
-    .unwrap()
-    .unwrap();
+    let display = |role, text: &str| {
+        if role == crate::theme::DisplayRole::AcceptedAnswer {
+            "reported".to_owned()
+        } else {
+            text.to_owned()
+        }
+    };
+    let mut input = Input::<Parsed>::new()
+        .with_initial_text("007")
+        .display_text(&display);
+    let view = constrained_view(&mut input);
+    let frame = view.frame(&mut Editor::new("007".into()), 24, 90).unwrap();
+    assert!(plain(&frame).join("\n").contains("007"));
+    assert!(
+        view.summary("007", true, 90)
+            .unwrap()
+            .unwrap()
+            .join("\n")
+            .contains("reported")
+    );
+    let answer = simulate(input, vec![Key::Enter]).unwrap().unwrap();
     assert_eq!(answer.value.0, 7);
     assert_eq!(answer.text, "007");
 }
@@ -840,6 +1034,7 @@ fn ghost_text_is_not_editable_and_restores_when_the_typed_buffer_becomes_empty()
         theme: &theme,
         default_text: Some("long-default"),
         show_default: true,
+        display_text: None,
         constraints: Default::default(),
     };
     let mut editor = Editor::new(String::new());
@@ -889,6 +1084,7 @@ fn input_auto_and_explicit_placement_use_visible_normalized_help() {
             theme: &theme,
             default_text: Some("saved"),
             show_default: true,
+            display_text: None,
             constraints: Default::default(),
         }
         .frame(&mut editor, 24, 90)
@@ -914,6 +1110,7 @@ fn input_auto_and_explicit_placement_use_visible_normalized_help() {
             theme: &theme,
             default_text: Some("saved"),
             show_default: true,
+            display_text: None,
             constraints: Default::default(),
         }
         .frame(&mut editor, 24, 90)
@@ -935,6 +1132,7 @@ fn input_auto_and_explicit_placement_use_visible_normalized_help() {
             theme: &theme,
             default_text: Some("saved"),
             show_default: true,
+            display_text: None,
             constraints: Default::default(),
         }
         .frame(&mut editor, 24, 90)
@@ -968,6 +1166,7 @@ fn editable_origin_comes_from_the_rendered_prefix_and_ghost_defaults_are_not_the
         theme: &theme,
         default_text: Some("saved"),
         show_default: true,
+        display_text: None,
         constraints: Default::default(),
     };
     let frame = view.frame(&mut editor, 24, 100).unwrap();
@@ -985,6 +1184,7 @@ fn editable_origin_comes_from_the_rendered_prefix_and_ghost_defaults_are_not_the
         theme: &theme,
         default_text: Some("saved"),
         show_default: true,
+        display_text: None,
         constraints: Default::default(),
     }
     .frame(&mut editor, 24, 100)
@@ -1008,6 +1208,7 @@ fn generic_dialoguer_themes_and_multiline_hooks_preserve_layout_owned_boundaries
             theme,
             default_text: Some("saved"),
             show_default: true,
+            display_text: None,
             constraints: Default::default(),
         }
         .frame(&mut editor, 24, 90)
@@ -1033,6 +1234,7 @@ fn generic_dialoguer_themes_and_multiline_hooks_preserve_layout_owned_boundaries
         theme: &Newline,
         default_text: Some("saved"),
         show_default: true,
+        display_text: None,
         constraints: Default::default(),
     }
     .frame(&mut editor, 24, 90)
@@ -1058,6 +1260,7 @@ fn ghost_styles_are_isolated_and_summaries_use_only_question_and_accepted_text()
         theme: &theme,
         default_text: Some("ghost"),
         show_default: true,
+        display_text: None,
         constraints: Default::default(),
     };
     let frame = view.frame(&mut Editor::new(String::new()), 24, 80).unwrap();
@@ -1102,6 +1305,7 @@ fn unicode_cursor_columns_horizontal_scrolling_and_resize_never_change_returned_
         theme: &theme,
         default_text: None,
         show_default: true,
+        display_text: None,
         constraints: Default::default(),
     };
     let mut editor = Editor::new("e\u{301}界".into());
@@ -1161,6 +1365,7 @@ fn tiny_input_frames_keep_the_cursor_in_bounds_with_long_defaults_and_context() 
             theme: &theme,
             default_text: Some("a very long ghost default 界❤️"),
             show_default: true,
+            display_text: None,
             constraints: Default::default(),
         };
         for rows in 1..8 {
@@ -1339,6 +1544,7 @@ fn validation_rows_do_not_move_the_editable_origin_or_leave_unsanitized_error_co
         theme: &theme,
         default_text: None,
         show_default: true,
+        display_text: None,
         constraints: Default::default(),
     };
     let mut editor = Editor::new("bad".into());
@@ -1409,6 +1615,7 @@ fn flush_and_theme_errors_cleanup_the_previous_frame_and_keep_the_cursor_visible
             theme: &Broken,
             default_text: None,
             show_default: true,
+            display_text: None,
             constraints: Default::default(),
         }
         .frame(&mut Editor::new(String::new()), 24, 80)
@@ -1437,6 +1644,7 @@ fn initial_text_is_editable_single_line_content_and_literal_spaces_are_preserved
         theme: &theme,
         default_text: Some("ghost"),
         show_default: false,
+        display_text: None,
         constraints: Default::default(),
     };
     let frame = view.frame(&mut Editor::new(String::new()), 24, 80).unwrap();

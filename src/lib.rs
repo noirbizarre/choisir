@@ -5,6 +5,9 @@
 //! The default [`theme::MinimalTheme`] uses bold questions with a blue `›`,
 //! answered questions with a blue `·`, yellow focus markers, and green values.
 //! Its styles can be customized, or any Dialoguer theme supplied.
+//! [`theme::ThemeDecorator`] forwards supported Dialoguer hooks exactly with focused overrides.
+//! Widget `display_text` builders rewrite sanitized logical [`theme::DisplayRole`] content
+//! before layout/highlighting, never stored values, search sources or live editable text.
 //!
 //! ```no_run
 //! use choisir::{Select, SearchMode};

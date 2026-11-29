@@ -1,7 +1,8 @@
-use choisir::{MultiSelect, theme::MinimalTheme};
+use choisir::{
+    MultiSelect,
+    theme::{MinimalTheme, ThemeDecorator},
+};
 use console::Style;
-use dialoguer::theme::Theme;
-use std::fmt;
 
 struct AnnotatedTheme {
     base: MinimalTheme,
@@ -40,63 +41,35 @@ impl AnnotatedTheme {
     }
 }
 
-impl Theme for AnnotatedTheme {
-    fn format_prompt(&self, f: &mut dyn fmt::Write, prompt: &str) -> fmt::Result {
-        self.base.format_prompt(f, prompt)
-    }
-
-    fn format_select_prompt_item(
-        &self,
-        f: &mut dyn fmt::Write,
-        text: &str,
-        active: bool,
-    ) -> fmt::Result {
-        self.base
-            .format_select_prompt_item(f, &self.label(text, false), active)
-    }
-
-    fn format_multi_select_prompt_item(
-        &self,
-        f: &mut dyn fmt::Write,
-        text: &str,
-        checked: bool,
-        active: bool,
-    ) -> fmt::Result {
-        self.base
-            .format_multi_select_prompt_item(f, &self.label(text, checked), checked, active)
-    }
-
-    // Trait implementations do not forward automatically: keep accepted answers consistent too.
-    fn format_select_prompt_selection(
-        &self,
-        f: &mut dyn fmt::Write,
-        prompt: &str,
-        selection: &str,
-    ) -> fmt::Result {
-        self.base
-            .format_select_prompt_selection(f, prompt, &self.label(selection, true))
-    }
-
-    fn format_multi_select_prompt_selection(
-        &self,
-        f: &mut dyn fmt::Write,
-        prompt: &str,
-        selections: &[&str],
-    ) -> fmt::Result {
-        let labels: Vec<_> = selections
-            .iter()
-            .map(|text| self.label(text, true))
-            .collect();
-        let refs: Vec<_> = labels.iter().map(String::as_str).collect();
-        self.base
-            .format_multi_select_prompt_selection(f, prompt, &refs)
+impl AnnotatedTheme {
+    fn decorate(&self) -> ThemeDecorator<'_> {
+        // Override only our label policy; every other hook still belongs to the wrapped theme.
+        ThemeDecorator::new(&self.base)
+            .on_select_item(|base, f, text, active| {
+                base.format_select_prompt_item(f, &self.label(text, false), active)
+            })
+            .on_multi_select_item(|base, f, text, checked, active| {
+                base.format_multi_select_prompt_item(f, &self.label(text, checked), checked, active)
+            })
+            .on_select_selection(|base, f, prompt, selection| {
+                base.format_select_prompt_selection(f, prompt, &self.label(selection, true))
+            })
+            .on_multi_select_selection(|base, f, prompt, selections| {
+                let labels: Vec<_> = selections
+                    .iter()
+                    .map(|text| self.label(text, true))
+                    .collect();
+                let refs: Vec<_> = labels.iter().map(String::as_str).collect();
+                base.format_multi_select_prompt_selection(f, prompt, &refs)
+            })
     }
 }
 
 fn main() -> choisir::Result<()> {
     let theme = AnnotatedTheme::default();
+    let decorated = theme.decorate();
     let services = MultiSelect::new()
-        .with_theme(&theme)
+        .with_theme(&decorated)
         .with_prompt("Enable services")
         .items([
             (1, "API — serves HTTP requests"),
@@ -113,6 +86,7 @@ fn main() -> choisir::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dialoguer::theme::Theme;
 
     #[test]
     fn partial_label_coloring_retains_annotations_and_the_presets_focus_marker() {
@@ -128,6 +102,7 @@ mod tests {
             for checked in [false, true] {
                 let mut output = String::new();
                 theme
+                    .decorate()
                     .format_multi_select_prompt_item(
                         &mut output,
                         "API — serves HTTP requests",
@@ -165,6 +140,7 @@ mod tests {
         theme.annotation = theme.annotation.force_styling(true);
         let mut output = String::new();
         theme
+            .decorate()
             .format_multi_select_prompt_selection(
                 &mut output,
                 "Services",

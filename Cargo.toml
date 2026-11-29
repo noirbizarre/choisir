@@ -65,11 +65,15 @@ console = "0.16"
 unicode-segmentation = "1.13"
 frizbee = { version = "0.13", optional = true }
 regex = { version = "1", optional = true }
+# Only names the matcher argument in optional upstream Dialoguer Theme hooks.
+fuzzy-matcher = { version = "0.3.7", optional = true }
 
 [features]
 default = []
 fuzzy = ["dep:frizbee"]
 regex = ["dep:regex"]
+dialoguer-password = ["dialoguer/password"]
+dialoguer-fuzzy-select = ["dialoguer/fuzzy-select", "dep:fuzzy-matcher"]
 
 [[example]]
 name = "select_fuzzy"

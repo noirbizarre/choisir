@@ -51,6 +51,7 @@ fn frame(
         items,
         state,
         &RenderContext {
+            display_text: None,
             report: true,
             prompt: &metadata,
             layout,
@@ -450,6 +451,7 @@ fn descriptions_share_prompt_context_counter_constraints_and_overflow_compositio
                         &items,
                         &s,
                         &RenderContext {
+                            display_text: None,
                             report: true,
                             prompt: &metadata,
                             layout: &layout,
@@ -555,6 +557,7 @@ fn moved_keyboard_hints_and_footer_counters_keep_their_roles_with_inline_descrip
             &items,
             &s,
             &RenderContext {
+                display_text: None,
                 report: true,
                 prompt: &metadata,
                 layout: &layout,

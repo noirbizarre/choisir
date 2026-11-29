@@ -2,7 +2,7 @@ use crate::{
     CounterPosition, Error, PromptLayout, Result,
     keyboard::{self, InputAction},
     layout::{PromptMetadata, clean},
-    theme::DEFAULT_THEME,
+    theme::{DEFAULT_THEME, DisplayRole, display::DisplayText},
 };
 use console::{Key, Term};
 use dialoguer::{InputValidator, theme::Theme};
@@ -48,6 +48,7 @@ pub struct Input<'a, T = String> {
     report: bool,
     validators: Vec<Validator<'a, T>>,
     constraints: Constraints<T>,
+    display_text: DisplayText<'a>,
 }
 
 impl<T> Default for Input<'_, T> {
@@ -75,6 +76,7 @@ impl<'a, T> Input<'a, T> {
             report: true,
             validators: Vec::new(),
             constraints: Constraints::default(),
+            display_text: None,
         }
     }
     /// Set the question. Caller-supplied control characters are sanitized.
@@ -90,6 +92,12 @@ impl<'a, T> Input<'a, T> {
     /// Configure shared context plus Input position, ghost style and default display.
     pub fn layout(mut self, layout: PromptLayout) -> Self {
         self.layout = layout;
+        self
+    }
+    /// Transform sanitized question/default-preview/accepted-answer display copies, never draft or typed values.
+    /// The callback must be predictable across redraws. Help, counters and structural newlines are not passed in.
+    pub fn display_text(mut self, transform: &'a dyn Fn(DisplayRole, &str) -> String) -> Self {
+        self.display_text = Some(transform);
         self
     }
     /// Configure the value accepted on empty Enter. The original typed value is validated and moved out.
@@ -231,6 +239,7 @@ where
             report,
             validators,
             constraints,
+            display_text,
         } = self;
         let mut editor = Editor::new(initial);
         let mut submission = Submission {
@@ -240,6 +249,7 @@ where
             constraints,
         };
         let view = view::View {
+            display_text,
             prompt: &prompt,
             layout: &layout,
             theme,

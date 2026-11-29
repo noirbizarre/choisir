@@ -20,6 +20,14 @@ use console::Style;
 use dialoguer::theme::Theme;
 use std::fmt;
 
+mod decorator;
+pub(crate) mod display;
+pub use decorator::ThemeDecorator;
+pub use display::DisplayRole;
+
+#[cfg(test)]
+mod decorator_tests;
+
 pub(crate) static DEFAULT_THEME: MinimalTheme = MinimalTheme::new();
 
 /// Bold questions with blue separators, yellow focus markers, and green values.

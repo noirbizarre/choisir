@@ -50,6 +50,7 @@ fn frame(
         &items(),
         state,
         &RenderContext {
+            display_text: None,
             report: true,
             prompt: metadata,
             layout,
@@ -432,6 +433,71 @@ fn auto_wraps_help_while_explicit_and_legacy_overflow_remain_available() {
 }
 
 struct CustomTheme;
+
+#[test]
+fn logical_question_transforms_run_before_confirm_boundaries_and_leave_context_and_booleans_intact()
+{
+    use crate::theme::{DisplayRole, ThemeDecorator};
+    let base = MinimalTheme::new();
+    let seen = std::cell::RefCell::new(Vec::new());
+    let display = |role, text: &str| {
+        assert_eq!(role, DisplayRole::Question);
+        assert_eq!(text, "Package");
+        seen.borrow_mut().push(text.to_owned());
+        // Even an accidental trim/rewrite cannot encounter or remove layout-owned boundaries.
+        format!("\x1b[31mShown\x1b[0m\n{CONFIRM_BOUNDARY}")
+    };
+    for position in [ConfirmPosition::Inline, ConfirmPosition::Below] {
+        let theme =
+            ThemeDecorator::new(&base).on_confirm_prompt(|base, writer, question, default| {
+                assert_eq!(default, Some(false));
+                assert_eq!(
+                    question.matches(CONFIRM_BOUNDARY).count(),
+                    usize::from(position == ConfirmPosition::Below)
+                );
+                base.format_confirm_prompt(writer, question, default)
+            });
+        let mut s = state(false);
+        s.active = Some(1);
+        s.confirmation = Some(Confirmation {
+            allow_cancel: true,
+            wait_for_newline: false,
+            show_default: true,
+            interacted: false,
+        });
+        let metadata = prompt(Some("Separate context"));
+        let layout = PromptLayout {
+            confirm_position: position,
+            help_position: ContextPosition::Inline,
+            keybindings_position: ContextPosition::Hidden,
+            ..layout()
+        };
+        let context = RenderContext {
+            display_text: Some(&display),
+            report: true,
+            prompt: &metadata,
+            layout: &layout,
+            theme: &theme,
+            counter: CounterPosition::None,
+        };
+        let rows = render::frame_configured(&items(), &s, &context, 24, 90).unwrap();
+        let text = plain(&rows).join("\n");
+        assert!(text.contains("Shown") && text.contains("Separate context"));
+        assert!(!text.contains(CONFIRM_BOUNDARY));
+        assert_eq!(
+            position == ConfirmPosition::Below,
+            position_of_buttons(&rows) > 0
+        );
+        let summary =
+            render::summary_with_display(&items(), &s, "Package", &theme, Some(&display)).unwrap();
+        assert!(console::strip_ansi_codes(&summary).ends_with("· No"));
+    }
+    assert_eq!(seen.borrow().len(), 4);
+}
+
+fn position_of_buttons(rows: &[String]) -> usize {
+    rows.iter().position(|row| row.contains("Yes")).unwrap()
+}
 impl Theme for CustomTheme {
     fn format_select_prompt(&self, f: &mut dyn fmt::Write, prompt: &str) -> fmt::Result {
         write!(f, "CUSTOM<{prompt}>!")
@@ -684,6 +750,35 @@ fn below_confirmation_preserves_multiline_custom_hooks_and_standard_dialoguer_th
             "controls B"
         ]
     );
+    let display = |_: crate::theme::DisplayRole, text: &str| format!("display {text}");
+    let decorated = crate::theme::ThemeDecorator::new(&MultilineTheme);
+    let metadata = prompt(Some("Context"));
+    let composed = render::frame_configured(
+        &items(),
+        &s,
+        &RenderContext {
+            display_text: Some(&display),
+            report: true,
+            prompt: &metadata,
+            layout: &layout,
+            theme: &decorated,
+            counter: CounterPosition::None,
+        },
+        24,
+        90,
+    )
+    .unwrap();
+    assert_eq!(
+        plain(&composed),
+        [
+            "custom heading",
+            "display Package",
+            "Context",
+            "controls A",
+            "controls B"
+        ]
+    );
+    assert!(composed[0].contains("\x1b[1m"));
     for theme in [&SimpleTheme as &dyn Theme, &ColorfulTheme::default()] {
         let rows = plain(&frame(
             &prompt(Some("Context")),

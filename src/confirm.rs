@@ -3,7 +3,7 @@ use crate::{
     layout::PromptMetadata,
     render::RenderContext,
     state::{Confirmation, Item, State},
-    theme::DEFAULT_THEME,
+    theme::{DEFAULT_THEME, DisplayRole, display::DisplayText},
 };
 use console::Term;
 use dialoguer::theme::Theme;
@@ -30,6 +30,7 @@ pub struct Confirm<'a> {
     report: bool,
     show_default: bool,
     wait_for_newline: bool,
+    display_text: DisplayText<'a>,
 }
 
 impl Default for Confirm<'static> {
@@ -38,7 +39,8 @@ impl Default for Confirm<'static> {
     }
 }
 
-impl Confirm<'static> {
+// Infer a local callback lifetime even when the default theme itself is static.
+impl<'a> Confirm<'a> {
     /// Construct a confirmation with MinimalTheme and no implicit default answer.
     pub fn new() -> Self {
         Self::with_theme(&DEFAULT_THEME)
@@ -56,6 +58,7 @@ impl<'a> Confirm<'a> {
             report: true,
             show_default: true,
             wait_for_newline: false,
+            display_text: None,
         }
     }
     /// Set the question displayed beside or above the buttons, according to PromptLayout.
@@ -72,6 +75,12 @@ impl<'a> Confirm<'a> {
     /// Configure prompt context and keyboard hints without changing confirmation behavior.
     pub fn layout(mut self, layout: PromptLayout) -> Self {
         self.layout = layout;
+        self
+    }
+    /// Transform sanitized question display text before context and structural boundaries are added.
+    /// Confirm's boolean labels/answers remain theme-owned. The callback must be predictable across redraws.
+    pub fn display_text(mut self, transform: &'a dyn Fn(DisplayRole, &str) -> String) -> Self {
+        self.display_text = Some(transform);
         self
     }
     /// Set the answer accepted by Enter before navigating or pressing Y/N.
@@ -145,6 +154,7 @@ impl<'a> Confirm<'a> {
         let items = choices();
         let mut state = self.state(allow_cancel, &items);
         let context = RenderContext {
+            display_text: self.display_text,
             report: self.report,
             prompt: &self.prompt,
             layout: &self.layout,
@@ -383,6 +393,7 @@ mod tests {
                         ..Default::default()
                     };
                     let context = render::RenderContext {
+                        display_text: None,
                         report: true,
                         prompt: &prompt,
                         layout: &layout,
