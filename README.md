@@ -198,6 +198,30 @@ Run `mise run example multi_select_constraints`.
 
 ![Selection constraints](docs/assets/constraints.gif)
 
+### Payload-free error reporting
+
+Use `Error::kind()` to classify failures without inspecting configuration strings, counts or underlying I/O errors.
+The returned `ErrorKind` is owned and copyable; its Display and Debug output contain only library-owned category text.
+For application-controlled wording, match the kind and handle future categories conservatively:
+
+```rust
+use choisir::{Error, ErrorKind};
+
+fn public_message(error: &Error) -> &'static str {
+    match error.kind() {
+        ErrorKind::Cancelled => "The prompt was cancelled.",
+        ErrorKind::NotTerminal => "An interactive terminal is required.",
+        // Future kinds remain failures rather than being treated as cancellation or success.
+        _ => "The prompt could not be completed.",
+    }
+}
+```
+
+The original `Error` still retains detailed Display, Debug, source chains and miette diagnostics for trusted debugging.
+In channels that must exclude payloads, format only the kind or application-owned wording. Calling `kind()` does not
+redact the original error or undo formatting performed before classification. Category wording and numeric
+discriminants are not serialization or protocol identifiers; scripted-session kinds require the `testing` feature.
+
 ### Accepted-answer reporting
 
 All four widgets report accepted answers by default. Use `.report(false)` on Select or MultiSelect to clear

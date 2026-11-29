@@ -27,6 +27,8 @@
 //! MultiSelect hides its counter by default; use [`MultiSelect::counter`] to place
 //! it beside the prompt or before footer keybindings. Constraint errors remain visible.
 //! Selection `interact_opt` reports cancellation as `None`; `interact` returns [`Error::Cancelled`].
+//! [`Error::kind`] returns a payload-free [`ErrorKind`] for conservative reporting;
+//! the original Error and its detailed diagnostic/source formatting remain unchanged.
 //! [`Confirm`] mirrors Dialoguer's boolean API and additionally supports arrows.
 //! Its strict interaction ignores Escape/Q; optional interaction allows cancellation.
 //! [`ConfirmPosition::Below`] places its controls below the heading and Below context,
@@ -99,7 +101,7 @@ pub mod theme;
 mod widgets;
 
 pub use confirm::Confirm;
-pub use error::{Error, Result};
+pub use error::{Error, ErrorKind, Result};
 pub use input::Input;
 pub use layout::{
     ConfirmPosition, ContextPosition, DefaultDisplay, DescriptionPosition, HeadingOverflow,

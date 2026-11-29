@@ -6,6 +6,9 @@ use thiserror::Error;
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Prompt failures. Cancellation is optional with `interact_opt`.
+///
+/// Display, Debug, source chains and miette reports retain detailed payloads for trusted
+/// diagnostics. Use [`Self::kind`] for opt-in payload-free classification/formatting.
 #[derive(Debug, Error, Diagnostic)]
 #[non_exhaustive]
 pub enum Error {
@@ -97,4 +100,101 @@ pub enum Error {
         help("Check the custom Theme implementation.")
     )]
     Theme(#[from] std::fmt::Error),
+}
+
+impl Error {
+    /// Classify this error without inspecting payloads or invoking their formatting/source hooks.
+    ///
+    /// The returned kind owns no reference to this error and can be formatted independently.
+    /// This does not redact the original error, its source chain, or any earlier error construction.
+    ///
+    /// ```
+    /// use choisir::{Error, ErrorKind};
+    /// fn public_message(error: &Error) -> &'static str {
+    ///     match error.kind() {
+    ///         ErrorKind::Cancelled => "The prompt was cancelled.",
+    ///         ErrorKind::NotTerminal => "An interactive terminal is required.",
+    ///         // Treat future kinds conservatively rather than assuming cancellation or success.
+    ///         _ => "The prompt could not be completed.",
+    ///     }
+    /// }
+    /// assert_eq!(public_message(&Error::Cancelled), "The prompt was cancelled.");
+    /// ```
+    pub const fn kind(&self) -> ErrorKind {
+        // Keep this exhaustive: each new Error variant must make an explicit classification decision.
+        match self {
+            Self::LifecycleAcquisition(_) => ErrorKind::LifecycleAcquisition,
+            #[cfg(feature = "testing")]
+            Self::ScriptExhausted => ErrorKind::ScriptExhausted,
+            #[cfg(feature = "testing")]
+            Self::ScriptConfiguration(_) => ErrorKind::ScriptConfiguration,
+            #[cfg(feature = "testing")]
+            Self::ScriptStepsRemaining { .. } => ErrorKind::ScriptStepsRemaining,
+            Self::Empty => ErrorKind::Empty,
+            Self::Configuration(_) => ErrorKind::Configuration,
+            Self::InputConfiguration(_) => ErrorKind::InputConfiguration,
+            Self::Cancelled => ErrorKind::Cancelled,
+            Self::NotTerminal => ErrorKind::NotTerminal,
+            Self::Io(_) => ErrorKind::Io,
+            Self::Theme(_) => ErrorKind::Theme,
+        }
+    }
+}
+
+/// A payload-free structural category returned by [`Error::kind`].
+///
+/// Display uses library-owned static text; Debug prints only the unit category.
+/// Neither can format a configuration string, count, underlying I/O error or source.
+/// Existing classifications are stable, but new kinds may appear: downstream matches
+/// must use a conservative wildcard. English wording and numeric discriminants are
+/// not serialization/protocol identifiers. Script kinds require feature `testing`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    /// Application guard acquisition failed.
+    LifecycleAcquisition,
+    /// The option list is empty.
+    Empty,
+    /// Selection/layout builder configuration is invalid.
+    Configuration,
+    /// Input constraints or a pattern configuration are invalid, not a rejected answer.
+    InputConfiguration,
+    /// The user explicitly cancelled.
+    Cancelled,
+    /// Output is not an attended terminal.
+    NotTerminal,
+    /// Terminal I/O failed, regardless of the underlying kind or message.
+    Io,
+    /// A theme formatter failed.
+    Theme,
+    /// A finite script exhausted its events before completion; this is not cancellation.
+    #[cfg(feature = "testing")]
+    ScriptExhausted,
+    /// Script dimensions or fault rules are invalid.
+    #[cfg(feature = "testing")]
+    ScriptConfiguration,
+    /// An explicit assertion found unread script steps; no count is retained.
+    #[cfg(feature = "testing")]
+    ScriptStepsRemaining,
+}
+
+impl std::fmt::Display for ErrorKind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::LifecycleAcquisition => "could not acquire the prompt lifecycle guard",
+            Self::Empty => "the selection has no options",
+            Self::Configuration => "invalid selection configuration",
+            Self::InputConfiguration => "invalid input configuration",
+            Self::Cancelled => "prompt cancelled",
+            Self::NotTerminal => "prompt output is not an interactive terminal",
+            Self::Io => "terminal interaction failed",
+            Self::Theme => "Dialoguer theme formatting failed",
+            #[cfg(feature = "testing")]
+            Self::ScriptExhausted => "scripted session exhausted",
+            #[cfg(feature = "testing")]
+            Self::ScriptConfiguration => "invalid scripted session configuration",
+            #[cfg(feature = "testing")]
+            Self::ScriptStepsRemaining => "scripted session has unread steps",
+        })
+    }
 }
