@@ -12,10 +12,13 @@ use console::Term;
 use dialoguer::theme::Theme;
 
 mod item;
-pub use item::SelectItem;
+pub use item::{MultiSelectItem, MultiSelectRow, RowSpan, SelectItem, SelectionState};
 
 struct Options<'a, T> {
-    items: Vec<Item<T>>,
+    // Structural rows have no application value; flat widgets always store Some.
+    items: Vec<Item<Option<T>>>,
+    groups: Vec<std::ops::Range<usize>>,
+    row_renderer: Option<crate::state::RowRenderer>,
     prompt: PromptMetadata,
     layout: PromptLayout,
     theme: &'a dyn Theme,
@@ -40,6 +43,8 @@ impl<T> Default for Options<'_, T> {
     fn default() -> Self {
         Self {
             items: Vec::new(),
+            groups: Vec::new(),
+            row_renderer: None,
             prompt: PromptMetadata::default(),
             layout: PromptLayout::default(),
             theme: &DEFAULT_THEME,
@@ -64,6 +69,21 @@ impl<T> Default for Options<'_, T> {
 
 impl<T> Options<'_, T> {
     fn state(&mut self, multiple: bool) -> Result<State> {
+        if multiple && !self.item_shortcuts.is_empty() {
+            return Err(Error::Configuration(
+                "item shortcuts require single selection; remove shortcuts from MultiSelect leaves"
+                    .into(),
+            ));
+        }
+        if self
+            .defaults
+            .iter()
+            .any(|index| self.groups.iter().any(|group| group.start == *index))
+        {
+            return Err(Error::Configuration(
+                "defaults must name leaf row indices, not section headers".into(),
+            ));
+        }
         for &i in &self.defaults {
             if let Some(item) = self.items.get_mut(i) {
                 item.selected = true;
@@ -76,6 +96,12 @@ impl<T> Options<'_, T> {
             self.min,
             self.max,
         )?;
+        let leaves = self.items.len() - self.groups.len();
+        if self.min > leaves {
+            return Err(Error::Configuration(
+                "selection minimum exceeds the number of leaf options".into(),
+            ));
+        }
         let shortcuts: Vec<_> = self
             .item_shortcuts
             .iter()
@@ -98,7 +124,7 @@ impl<T> Options<'_, T> {
             self.search,
             multiple,
             self.min,
-            self.max.min(self.items.len()),
+            self.max.min(leaves),
             self.default,
         );
         state.inline = self.inline;
@@ -106,6 +132,8 @@ impl<T> Options<'_, T> {
         state.vim_navigation = self.vim_navigation;
         state.page_navigation = self.page_navigation;
         state.search_fields = self.search_fields;
+        state.groups = self.groups.clone();
+        state.row_renderer = self.row_renderer.clone();
         Ok(state)
     }
 }
@@ -174,7 +202,7 @@ macro_rules! shared {
             /// Add an owned value and an independent label.
             pub fn item(mut self, value: T, label: impl Into<String>) -> Self {
                 self.options.items.push(Item {
-                    value,
+                    value: Some(value),
                     label: label.into(),
                     description: None,
                     selected: false,
@@ -191,7 +219,7 @@ macro_rules! shared {
                 description: impl Into<String>,
             ) -> Self {
                 self.options.items.push(Item {
-                    value,
+                    value: Some(value),
                     label: label.into(),
                     description: Some(description.into()),
                     selected: false,
@@ -348,7 +376,7 @@ impl<T> Select<'_, T> {
                 .push((key, self.options.items.len()));
         }
         self.options.items.push(Item {
-            value: item.value,
+            value: Some(item.value),
             label: item.label,
             description: item.description,
             selected: false,
@@ -400,7 +428,7 @@ impl<T> Select<'_, T> {
         self.options.default = index;
         self
     }
-    fn extract(items: Vec<Item<T>>, state: &State) -> T {
+    fn extract(items: Vec<Item<Option<T>>>, state: &State) -> T {
         items
             .into_iter()
             .nth(
@@ -410,16 +438,72 @@ impl<T> Select<'_, T> {
             )
             .unwrap()
             .value
+            .expect("single selection has no structural rows")
     }
 }
 impl<T> MultiSelect<'_, T> {
+    /// Append a leaf or one-level section. Defaults address flattened row indices,
+    /// including structural rows, but may only preselect leaf indices.
+    pub fn choice(mut self, item: MultiSelectItem<T>) -> Self {
+        match item {
+            MultiSelectItem::Item(item) => {
+                // Reused SelectItem definitions must not silently discard unsupported shortcuts.
+                if let Some(key) = item.shortcut {
+                    self.options
+                        .item_shortcuts
+                        .push((key, self.options.items.len()));
+                }
+                self.options.items.push(Item {
+                    value: Some(item.value),
+                    label: item.label,
+                    description: item.description,
+                    selected: false,
+                });
+            }
+            MultiSelectItem::Section { label, children } => {
+                let start = self.options.items.len();
+                self.options.items.push(Item {
+                    value: None,
+                    label,
+                    description: None,
+                    selected: false,
+                });
+                for child in children {
+                    self = self.choice(MultiSelectItem::Item(child));
+                }
+                self.options.groups.push(start..self.options.items.len());
+            }
+        }
+        self
+    }
+
+    /// Append owned definitions in original order.
+    pub fn choices(mut self, items: impl IntoIterator<Item = MultiSelectItem<T>>) -> Self {
+        for item in items {
+            self = self.choice(item);
+        }
+        self
+    }
+
+    /// Render complete rows as independently styled, sanitized plain-text spans.
+    /// The callback owns checkbox/focus markers; descriptions remain separately composed.
+    /// Labels are highlighted inside matching spans, restoring each span's style afterward.
+    /// Summaries and filtering still use the original labels, not callback output.
+    pub fn render_item(
+        mut self,
+        render: impl Fn(MultiSelectRow<'_>) -> Vec<RowSpan> + Send + Sync + 'static,
+    ) -> Self {
+        self.options.row_renderer = Some(std::sync::Arc::new(render));
+        self
+    }
     /// Choose a counter beside the question, before footer keybindings, or hidden (default).
     /// Constraint errors remain visible regardless of placement.
     pub fn counter(mut self, position: CounterPosition) -> Self {
         self.options.counter = position;
         self
     }
-    /// Preselect original indices. Repeated indices are idempotent.
+    /// Preselect flattened original row indices. Section headers consume indices,
+    /// but only leaves may be preselected. Repeated indices are idempotent.
     ///
     /// Invalid indices or a count above the maximum fail before terminal interaction.
     /// A count below the minimum is allowed so the user can add selections.
@@ -427,23 +511,24 @@ impl<T> MultiSelect<'_, T> {
         self.options.defaults = indices.to_vec();
         self
     }
-    /// Require at least this many selections before confirmation (default: zero).
-    /// Impossible bounds produce a configuration error on interaction.
+    /// Require at least this many selected leaves before confirmation (default: zero).
+    /// Section headers do not count. Impossible bounds produce a configuration error on interaction.
     pub fn min(mut self, count: usize) -> Self {
         self.options.min = count;
         self
     }
-    /// Limit selections (default: all options). Global inversion may exceed this until corrected.
-    /// A maximum larger than the option list is allowed and effectively capped at its length.
+    /// Limit selected leaves (default: all leaves). Section headers do not count.
+    /// Global inversion may exceed this until corrected. A maximum larger than the
+    /// leaf count is allowed and effectively capped at that count.
     pub fn max(mut self, count: usize) -> Self {
         self.options.max = count;
         self
     }
-    fn extract(items: Vec<Item<T>>, state: &State) -> Vec<T> {
+    fn extract(items: Vec<Item<Option<T>>>, state: &State) -> Vec<T> {
         items
             .into_iter()
             .zip(&state.selected)
-            .filter_map(|(i, selected)| selected.then_some(i.value))
+            .filter_map(|(i, selected)| if *selected { i.value } else { None })
             .collect()
     }
 }
@@ -454,6 +539,197 @@ mod tests {
     use console::Key;
 
     struct Token(u32);
+
+    fn grouped_options() -> Options<'static, Token> {
+        MultiSelect::new()
+            .choice(MultiSelectItem::section(
+                "User",
+                [
+                    SelectItem::new(Token(1), "Email"),
+                    SelectItem::new(Token(2), "Name"),
+                ],
+            ))
+            .item(Token(3), "Other")
+            .search(SearchMode::Typeahead)
+            .options
+    }
+
+    #[test]
+    fn section_toggles_hidden_leaves_and_individual_changes_derive_partial_state() {
+        use crate::keyboard::Action;
+        let mut options = grouped_options();
+        let mut state = options.state(true).unwrap();
+        for character in "Email".chars() {
+            state.apply(Action::Text(character), &options.items);
+        }
+        assert_eq!(state.visible, [0, 1]);
+        state.apply(Action::Toggle, &options.items);
+        assert_eq!(state.selected, [false, true, true, false]);
+        assert_eq!(state.count(), 2);
+        state.apply(Action::Move(1), &options.items);
+        state.apply(Action::Toggle, &options.items);
+        assert_eq!(state.selection(0), SelectionState::Mixed);
+        assert_eq!(state.count(), 1);
+        state.apply(Action::Move(-1), &options.items);
+        state.apply(Action::Toggle, &options.items);
+        assert_eq!(state.selection(0), SelectionState::Checked);
+        state.apply(Action::Toggle, &options.items);
+        assert_eq!(state.count(), 0);
+        state.apply(Action::Invert, &options.items);
+        assert_eq!(state.selected, [false, true, true, true]);
+        assert_eq!(
+            MultiSelect::extract(options.items, &state)
+                .into_iter()
+                .map(|value| value.0)
+                .collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+    }
+
+    #[test]
+    fn sections_respect_leaf_bounds_atomically_and_defaults_cannot_select_headers() {
+        use crate::keyboard::Action;
+        let mut options = grouped_options();
+        options.max = 1;
+        let mut state = options.state(true).unwrap();
+        state.apply(Action::Toggle, &options.items);
+        assert_eq!(state.count(), 0);
+        assert!(state.feedback.is_some());
+        state.active = Some(1);
+        state.apply(Action::Toggle, &options.items);
+        state.active = Some(0);
+        state.apply(Action::Toggle, &options.items);
+        assert_eq!(state.selected, [false, true, false, false]);
+        options.defaults = vec![0];
+        assert!(options.state(true).is_err());
+        let mut options = grouped_options();
+        options.min = 4;
+        assert!(options.state(true).is_err());
+        let mut empty = MultiSelect::<()>::new()
+            .choice(MultiSelectItem::section("Empty", []))
+            .options;
+        let mut state = empty.state(true).unwrap();
+        state.apply(Action::Toggle, &empty.items);
+        assert_eq!(state.selection(0), SelectionState::Unchecked);
+        assert_eq!(state.count(), 0);
+        let mut shortcuts = MultiSelect::new()
+            .choice(MultiSelectItem::Item(
+                SelectItem::new((), "Name").shortcut('n'),
+            ))
+            .options;
+        assert!(shortcuts.state(true).is_err());
+    }
+
+    #[test]
+    fn structured_rows_keep_annotations_and_values_independent_of_selection_styles() {
+        use crate::keyboard::Action;
+        let mut options = MultiSelect::new()
+            .item((), "Name")
+            .render_item(|row| {
+                let neutral = console::Style::new().force_styling(true);
+                vec![
+                    RowSpan::new(
+                        row.label,
+                        if row.selection == SelectionState::Checked {
+                            neutral.clone().green()
+                        } else {
+                            neutral.clone().white()
+                        },
+                    ),
+                    RowSpan::new(" (managed)", neutral.clone().dim()),
+                    RowSpan::new(" = value\x1b[31m\n", neutral),
+                ]
+            })
+            .options;
+        let mut state = options.state(true).unwrap();
+        let context = RenderContext {
+            display_text: options.display_text,
+            report: options.report,
+            prompt: &options.prompt,
+            layout: &options.layout,
+            theme: options.theme,
+            counter: options.counter,
+        };
+        let initial = crate::render::frame_configured(&options.items, &state, &context, 24, 90)
+            .unwrap()
+            .join("\n");
+        state.apply(Action::Toggle, &options.items);
+        let selected = crate::render::frame_configured(&options.items, &state, &context, 24, 90)
+            .unwrap()
+            .join("\n");
+        let neutral = console::Style::new().force_styling(true);
+        assert!(initial.contains(&neutral.clone().white().apply_to("Name").to_string()));
+        assert!(selected.contains(&neutral.clone().green().apply_to("Name").to_string()));
+        for frame in [&initial, &selected] {
+            assert!(frame.contains(&neutral.clone().dim().apply_to(" (managed)").to_string()));
+            assert!(frame.contains(" = value "));
+            assert!(!frame.contains("\x1b[31m"));
+        }
+    }
+
+    #[cfg(feature = "fuzzy")]
+    #[test]
+    fn grouped_fuzzy_search_keeps_members_together_without_losing_section_context() {
+        use crate::keyboard::Action;
+        let mut options = grouped_options();
+        options.search = SearchMode::Fuzzy;
+        let mut state = options.state(true).unwrap();
+        for character in "eml".chars() {
+            state.apply(Action::Text(character), &options.items);
+        }
+        assert_eq!(state.visible, [0, 1]);
+        state.apply(Action::Escape, &options.items);
+        for character in "usr".chars() {
+            state.apply(Action::Text(character), &options.items);
+        }
+        assert_eq!(state.visible, [0, 1, 2]);
+    }
+
+    #[cfg(feature = "fuzzy")]
+    #[test]
+    fn grouped_fuzzy_matches_preserve_input_order_across_sections_and_standalone_leaves() {
+        use crate::keyboard::Action;
+        let mut flat = MultiSelect::new()
+            .items([(0, "x---y"), (1, "xy"), (2, "x-y"), (3, "xy")])
+            .search(SearchMode::Fuzzy)
+            .options;
+        let mut ranked = flat.state(true).unwrap();
+        for character in "xy".chars() {
+            ranked.apply(Action::Text(character), &flat.items);
+        }
+        // Ensure this query would actually reorder ungrouped choices by match quality.
+        assert_ne!(ranked.visible, [0, 1, 2, 3]);
+        let mut options = MultiSelect::new()
+            .choice(MultiSelectItem::section(
+                "First",
+                [
+                    SelectItem::new(Token(0), "x---y"),
+                    SelectItem::new(Token(1), "xy"),
+                ],
+            ))
+            .item(Token(2), "x-y")
+            .choice(MultiSelectItem::section(
+                "Second",
+                [SelectItem::new(Token(3), "xy")],
+            ))
+            .search(SearchMode::Fuzzy)
+            .options;
+        let mut state = options.state(true).unwrap();
+        for character in "xy".chars() {
+            state.apply(Action::Text(character), &options.items);
+        }
+        assert_eq!(state.visible, [0, 1, 2, 3, 4, 5]);
+        state.apply(Action::Invert, &options.items);
+        assert_eq!(state.selected, [false, true, true, true, false, true]);
+        assert_eq!(state.count(), 4);
+        assert_eq!(
+            MultiSelect::extract(options.items, &state)
+                .into_iter()
+                .map(|value| value.0)
+                .collect::<Vec<_>>(),
+            [0, 1, 2, 3]
+        );
+    }
 
     #[test]
     fn display_replacements_do_not_change_search_sources_duplicate_identity_or_original_answers() {
@@ -792,7 +1068,7 @@ mod tests {
             .options;
         for index in 0..20 {
             o.items.push(Item {
-                value: Token(index),
+                value: Some(Token(index)),
                 label: "Same".into(),
                 description: Some(format!("detail-{index:02}")),
                 selected: false,

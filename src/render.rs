@@ -29,6 +29,53 @@ pub(crate) struct SelectionFrame {
     pub navigation: NavigationGeometry,
 }
 
+fn render_spans(
+    spans: Vec<crate::RowSpan>,
+    matches: &mut Matches,
+    highlight_labels: bool,
+    match_style: &console::Style,
+) -> String {
+    let spans: Vec<_> = spans
+        .into_iter()
+        .map(|mut span| {
+            span.text = crate::layout::clean(&span.text);
+            span
+        })
+        .collect();
+    // Styling may split a label mid-match; match its logical text before projecting
+    // offsets onto individual spans. Context never contributes bytes to that label.
+    let label: String = spans
+        .iter()
+        .filter(|span| span.highlight)
+        .map(|span| span.text.as_str())
+        .collect();
+    let indices = if highlight_labels {
+        matches.indices(&label)
+    } else {
+        Vec::new()
+    };
+    let mut offset = 0;
+    let mut text = String::new();
+    for span in spans {
+        let local = if span.highlight {
+            let end = offset + span.text.len();
+            let local = indices
+                .iter()
+                .copied()
+                .filter(|index| (offset..end).contains(index))
+                .map(|index| index - offset)
+                .collect();
+            offset = end;
+            local
+        } else {
+            Vec::new()
+        };
+        let highlighted = highlight(&span.text, &local, match_style);
+        text.push_str(&crate::layout::styled_text(&span.style, &highlighted));
+    }
+    text
+}
+
 /// Where MultiSelect displays its selection count or String Input displays its grapheme count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -119,12 +166,11 @@ fn constraint_hint<T>(items: &[Item<T>], state: &State) -> Option<String> {
     if !state.multiple || state.constraint_error().is_some() || state.feedback.is_some() {
         return None;
     }
+    let leaves = items.len() - state.groups.len();
     match (state.min, state.max) {
         (min, max) if min == max => Some(format!("Select exactly {min}")),
-        (0, max) if max < items.len() => Some(format!("Select up to {max}")),
-        (min, max) if min > 0 && max < items.len() => {
-            Some(format!("Select between {min} and {max}"))
-        }
+        (0, max) if max < leaves => Some(format!("Select up to {max}")),
+        (min, max) if min > 0 && max < leaves => Some(format!("Select between {min} and {max}")),
         (min, _) if min > 0 => Some(format!("Select at least {min}")),
         _ => None,
     }
@@ -395,18 +441,44 @@ pub(crate) fn frame_with_navigation<T>(
         } else {
             Vec::new()
         };
-        let label = highlight(&label, &indices, &match_style);
-        if state.multiple {
+        let selection = state.selection(i);
+        if state.multiple
+            && let Some(render) = &state.row_renderer
+        {
+            let spans = render(crate::MultiSelectRow {
+                index: i,
+                label: &label,
+                selection,
+                active: state.active == Some(i),
+                section: state.is_section(i),
+            });
+            text = render_spans(
+                spans,
+                &mut matches,
+                state.search_fields.label(),
+                &match_style,
+            );
+        } else if state.multiple && selection == crate::SelectionState::Mixed {
+            // Dialoguer's bool-only hook cannot represent a partial checkbox. Keep
+            // its label/focus formatting while drawing an explicit mixed marker.
+            context.theme.format_select_prompt_item(
+                &mut text,
+                &format!("◩ {}", highlight(&label, &indices, &match_style)),
+                state.active == Some(i),
+            )?;
+        } else if state.multiple {
             context.theme.format_multi_select_prompt_item(
                 &mut text,
-                &label,
-                state.selected[i],
+                &highlight(&label, &indices, &match_style),
+                selection == crate::SelectionState::Checked,
                 state.active == Some(i),
             )?;
         } else {
-            context
-                .theme
-                .format_select_prompt_item(&mut text, &label, state.active == Some(i))?;
+            context.theme.format_select_prompt_item(
+                &mut text,
+                &highlight(&label, &indices, &match_style),
+                state.active == Some(i),
+            )?;
         }
         let mut row: Vec<_> = lines(&text, usize::MAX)
             .into_iter()
@@ -560,6 +632,60 @@ pub(crate) fn summary_with_display<T>(
 #[cfg(test)]
 mod tests {
     use super::{highlight, truncate, wrapped_lines};
+
+    #[test]
+    fn query_matches_cross_styled_label_fragments_and_restore_each_spans_base_style() {
+        use crate::{RowSpan, SearchMode, search::Matches};
+        let force = console::Style::new().force_styling(true);
+        let green = force.clone().green();
+        let blue = force.clone().blue();
+        let dim = force.clone().dim();
+        let yellow = force.clone().yellow();
+        let render = |highlight_labels, match_style: &console::Style| {
+            super::render_spans(
+                vec![
+                    RowSpan::new("user.", green.clone()).highlight_matches(),
+                    RowSpan::new(" (managed)", dim.clone()),
+                    RowSpan::new("email.tail", blue.clone()).highlight_matches(),
+                    RowSpan::new(": r.em\x1b[31m\n", force.clone()),
+                ],
+                &mut Matches::new(SearchMode::Typeahead, "r.em"),
+                highlight_labels,
+                match_style,
+            )
+        };
+        let highlighted = render(true, &yellow);
+        assert_eq!(
+            console::strip_ansi_codes(&highlighted),
+            "user. (managed)email.tail: r.em "
+        );
+        assert!(highlighted.contains(&yellow.apply_to("r.").to_string()));
+        assert!(highlighted.contains(&yellow.apply_to("em").to_string()));
+        assert!(
+            highlighted.contains("\x1b[0m\x1b[34mail.tail"),
+            "{highlighted:?}"
+        );
+        assert!(highlighted.contains(&dim.apply_to(" (managed)").to_string()));
+        assert!(highlighted.ends_with(": r.em "));
+        assert!(!highlighted.contains("\x1b[31m"));
+        let unhighlighted = render(false, &yellow);
+        assert!(!unhighlighted.contains("\x1b[33m"));
+        assert!(unhighlighted.contains(&blue.apply_to("email.tail").to_string()));
+        // Color-disabled terminals retain the same text without inert ANSI boundaries.
+        let plain = console::Style::new().force_styling(false);
+        assert_eq!(
+            super::render_spans(
+                vec![
+                    RowSpan::new("café.", plain.clone()).highlight_matches(),
+                    RowSpan::new("名字", plain.clone()).highlight_matches(),
+                ],
+                &mut Matches::new(SearchMode::Typeahead, "É.名"),
+                true,
+                &plain
+            ),
+            "café.名字"
+        );
+    }
 
     fn page_items(count: usize) -> Vec<crate::state::Item<usize>> {
         (0..count)
