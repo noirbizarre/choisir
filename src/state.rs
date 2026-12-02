@@ -1,5 +1,8 @@
 use crate::{Error, Result, keyboard::Action};
 
+pub(crate) type RowRenderer =
+    std::sync::Arc<dyn Fn(crate::MultiSelectRow<'_>) -> Vec<crate::RowSpan> + Send + Sync>;
+
 /// How configured option fields are searched.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -70,6 +73,9 @@ pub(crate) struct State {
     pub page_navigation: bool,
     pub search_fields: SearchFields,
     pub navigation: Option<NavigationGeometry>,
+    // Ranges include the header, whose selection bit stays false to avoid counting it as a value.
+    pub groups: Vec<std::ops::Range<usize>>,
+    pub row_renderer: Option<RowRenderer>,
     #[cfg(feature = "fuzzy")]
     matcher: frizbee::Matcher,
 }
@@ -114,6 +120,8 @@ impl State {
             page_navigation: false,
             search_fields: SearchFields::Label,
             navigation: None,
+            groups: Vec::new(),
+            row_renderer: None,
             #[cfg(feature = "fuzzy")]
             matcher: frizbee::Matcher::new("", &frizbee::Config::default()),
         }
@@ -121,6 +129,29 @@ impl State {
 
     pub fn count(&self) -> usize {
         self.selected.iter().filter(|v| **v).count()
+    }
+
+    pub fn is_section(&self, index: usize) -> bool {
+        self.groups.iter().any(|group| group.start == index)
+    }
+
+    pub fn selection(&self, index: usize) -> crate::SelectionState {
+        use crate::SelectionState::{Checked, Mixed, Unchecked};
+        if let Some(group) = self.groups.iter().find(|group| group.start == index) {
+            let children = &self.selected[group.start + 1..group.end];
+            let count = children.iter().filter(|selected| **selected).count();
+            if count == 0 {
+                Unchecked
+            } else if count == children.len() {
+                Checked
+            } else {
+                Mixed
+            }
+        } else if self.selected[index] {
+            Checked
+        } else {
+            Unchecked
+        }
     }
 
     pub fn vim_enabled(&self) -> bool {
@@ -225,6 +256,28 @@ impl State {
                 }
             }
         }
+        if !self.groups.is_empty() {
+            // Membership belongs to original identities, not the current query or fuzzy score order.
+            let mut matched = vec![false; items.len()];
+            for &index in &self.visible {
+                matched[index] = true;
+            }
+            for group in &self.groups {
+                if matched[group.start] {
+                    matched[group.clone()].fill(true);
+                } else if matched[group.start + 1..group.end]
+                    .iter()
+                    .any(|matched| *matched)
+                {
+                    matched[group.start] = true;
+                }
+            }
+            self.visible = matched
+                .into_iter()
+                .enumerate()
+                .filter_map(|(index, matched)| matched.then_some(index))
+                .collect();
+        }
         if !self.active.is_some_and(|i| self.visible.contains(&i)) {
             self.active = self.visible.first().copied();
         }
@@ -274,8 +327,18 @@ impl State {
             }
             Action::Toggle => {
                 if let Some(i) = self.active {
-                    if self.selected[i] || self.count() < self.max {
-                        self.selected[i] = !self.selected[i];
+                    let range = self
+                        .groups
+                        .iter()
+                        .find(|group| group.start == i)
+                        .map_or(i..i + 1, |group| group.start + 1..group.end);
+                    let select = self.selection(i) != crate::SelectionState::Checked;
+                    let added = self.selected[range.clone()]
+                        .iter()
+                        .filter(|selected| !**selected)
+                        .count();
+                    if !select || self.count() + added <= self.max {
+                        self.selected[range].fill(select);
                     } else {
                         self.feedback = Some(format!("Select up to {}", self.max));
                     }
@@ -283,7 +346,15 @@ impl State {
             }
             Action::Invert => {
                 // A true complement must include hidden items, even when the result exceeds the maximum.
-                self.selected.iter_mut().for_each(|v| *v = !*v);
+                // Headers are ordered: walk them once rather than scan every group for every row.
+                let mut headers = self.groups.iter().map(|group| group.start).peekable();
+                for (index, selected) in self.selected.iter_mut().enumerate() {
+                    if headers.peek() == Some(&index) {
+                        headers.next();
+                    } else {
+                        *selected = !*selected;
+                    }
+                }
             }
             Action::Confirm => {
                 if self.multiple {

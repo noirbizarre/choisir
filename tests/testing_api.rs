@@ -18,6 +18,57 @@ use std::{
 
 struct Token(u8);
 
+#[test]
+fn grouped_checkboxes_show_linked_children_and_return_only_original_leaf_values() {
+    use choisir::MultiSelectItem;
+    let mut session = ScriptSession::new([
+        Key::Char('e'),
+        Key::Char('m'),
+        Key::Char('a'),
+        Key::Char('i'),
+        Key::Char('l'),
+        Key::Char(' '),
+        Key::Escape,
+        Key::ArrowDown,
+        Key::Char(' '),
+        Key::Enter,
+    ]);
+    let values = MultiSelect::new()
+        .choice(MultiSelectItem::section(
+            "User",
+            [
+                SelectItem::new(Token(1), "Email"),
+                SelectItem::new(Token(2), "Name"),
+            ],
+        ))
+        .search(SearchMode::Typeahead)
+        .interact_with_session(&mut session)
+        .unwrap();
+    assert_eq!(
+        values.into_iter().map(|value| value.0).collect::<Vec<_>>(),
+        [2]
+    );
+    let transcript = session.transcript();
+    assert!(has_text(&transcript[0], "✔ Email"));
+    assert!(has_text(&transcript[0], "✔ Name"));
+    assert!(has_text(&transcript[0], "◩ User"));
+    let summary = transcript[0]
+        .operations()
+        .iter()
+        .filter_map(|record| {
+            if let OutputOperation::WriteLine(text) = record.operation() {
+                Some(text)
+            } else {
+                None
+            }
+        })
+        .next_back()
+        .unwrap();
+    assert!(console::strip_ansi_codes(summary).contains("Name"));
+    assert!(!console::strip_ansi_codes(summary).contains("User"));
+    session.assert_finished().unwrap();
+}
+
 fn shown(transcript: &PromptTranscript) -> bool {
     transcript.operations().iter().any(|record| {
         matches!(record.operation(), OutputOperation::Show) && record.result().is_ok()

@@ -244,6 +244,44 @@ Its custom theme deliberately rejects summary formatting, demonstrating that dis
 
 ![Silent selection reporting, validation retries and application-owned output](docs/assets/selection-reporting.gif)
 
+### Grouped multiple selections
+
+Use `MultiSelectItem::section` for linked section/leaf checkboxes. Only leaves
+own values; accepting returns selected values in original leaf order, without
+requiring `Clone` or `Display`:
+
+```rust,no_run
+use choisir::{MultiSelect, MultiSelectItem, SearchMode, SelectItem};
+
+let keys = MultiSelect::new()
+    .choice(MultiSelectItem::section("User", [
+        SelectItem::new("user.email", "Email"),
+        SelectItem::new("user.name", "Name"),
+    ]))
+    .search(SearchMode::Typeahead)
+    .interact()?;
+# Ok::<(), choisir::Error>(())
+```
+
+Space on an unchecked or partially checked section selects every child; Space
+on a checked section clears them. A partial section has a `◩` marker. Hidden
+children remain members: searching never changes what a section toggles.
+Matching children retain their section header; matching a section shows its
+children. Grouped search preserves input order, including with fuzzy matching.
+Empty sections do not toggle. Counters, bounds, inversion and summaries count
+only leaves; group selection exceeding the maximum is rejected atomically.
+Defaults use flattened row indices (headers included) but may only select leaves.
+
+For richer rows, `.render_item(...)` receives a `MultiSelectRow` with stable
+identity, sanitized label, focus, section flag and derived `SelectionState`.
+Return `RowSpan` fragments to style names, annotations and values independently.
+The callback supplies the complete row, including focus and checkbox markers.
+Each span's text is sanitized; embedded ANSI cannot style it. Use
+`.highlight_matches()` on label spans to retain query highlighting across their
+concatenated text while leaving context unchanged. Span styles are restored after highlights. Descriptions still
+use the configured layout, and filtering and summaries use original item labels.
+Flat widgets without a renderer retain their existing theme behavior.
+
 ### Option descriptions
 
 `item_with_description` keeps explanatory text separate from the label and typed value for both widgets.

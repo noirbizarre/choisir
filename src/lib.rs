@@ -110,7 +110,9 @@ pub use layout::{
 pub use lifecycle::PromptSession;
 pub use render::CounterPosition;
 pub use state::{SearchFields, SearchMode};
-pub use widgets::{MultiSelect, Select, SelectItem};
+pub use widgets::{
+    MultiSelect, MultiSelectItem, MultiSelectRow, RowSpan, Select, SelectItem, SelectionState,
+};
 
 #[cfg(test)]
 mod tests;
