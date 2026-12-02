@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0](https://github.com/noirbizarre/choisir/compare/0.3.0..0.4.0) - 2026-12-02
+
+### 💫 Features
+
+- Add grouped multiselect and structured row rendering ([#15](https://github.com/noirbizarre/choisir/issues/15)) - ([b01691e](https://github.com/noirbizarre/choisir/commit/b01691e9f79e62144dcd1e06f4d982713adbc727))
+
 ## [0.3.0](https://github.com/noirbizarre/choisir/compare/0.2.0..0.3.0) - 2026-11-29
 
 ### 💫 Features
