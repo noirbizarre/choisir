@@ -1,4 +1,5 @@
-# git-tpl — https://noirbizarre.github.io/git-tpl/configuration/
+#:schema https://noirbizarre.github.io/git-tpl/project.schema.json
+# git-tpl — https://noirbizarre.github.io/git-tpl/reference/configuration/
 #
 # This file is versioned with the project. Edit an answer and run
 # `git tpl update` to re-render the template with it.
@@ -7,19 +8,44 @@
 source = "https://github.com/noirbizarre/rust.tpl"
 
 [answers]
+archive = true
+aur = true
+aur_package_name = "choisir-bin"
 author = "Axel Haustant"
+bin_feature = "cli"
+bin_name = "choisir"
 categories = ["command-line-interface"]
 copyright_holder = "Axel Haustant"
-copyright_year = 2026
+copyright_year = "2026"
 crate = "choisir"
 description = "A toolkit for interactive terminal choices, built on Dialoguer."
 docs = false
 gh_ship_token_mode = "app"
+homebrew = true
+homebrew_tap = "noirbizarre/homebrew-tap"
 keywords = "cli, menu, prompt, select, fuzzy"
-kind = "library"
+kind = "library+binary"
 logos = []
+man_pages = false
 mbx = true
 msrv = true
-msrv_version = "1.88"
+msrv_version = "1.89"
 owner = "noirbizarre"
+platforms = [
+    "linux",
+    "macos",
+    "windows",
+]
 publish = true
+rolling_prerelease = false
+service = false
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]

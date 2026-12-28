@@ -11,6 +11,9 @@ Keep selection state independent of filtering and rendering, and
 keep Frizbee behind the optional `fuzzy` feature and regex patterns behind `regex`.
 This is not a general-purpose terminal UI framework.
 
+The optional `choisir` binary (feature `cli`) exposes these prompts, Dialoguer's Password and Indicatif's progress
+to shell scripts. It is a consumer of the public API: a capability it lacks belongs in the library first.
+
 ## Non-negotiable invariants
 
 Each of these should be enforced by a hook or a test. An invariant nothing
@@ -39,6 +42,9 @@ checks is a comment, and it will be violated.
     — enforced by `tests/testing_api.rs` and shared selection/Input session tests; the public API is feature-gated.
 14. **Application lifecycle guards acquire after preflight and release after reporting/cleanup attempts exactly once**
     — enforced by `src/lifecycle/tests.rs` and `tests/lifecycle_api.rs`, including errors, nesting and unwinding.
+15. **The library never depends on what only the binary needs** — enforced by `mise run lint:deps`, also in CI.
+16. **The binary writes only results to stdout, keeps its documented exit codes and restores the terminal on Ctrl+C**
+    — enforced by `tests/cli.rs`, `src/cli/failure.rs` and the real-terminal tests in `tests/cli_terminal.rs`.
 
 ## Layout
 
@@ -59,11 +65,15 @@ src/
 ├── testing.rs      optional finite semantic scripts and owned frame/operation observations
 ├── interaction.rs  console event loop and cleanup
 ├── error.rs        typed actionable diagnostics
-└── tests.rs        deterministic state, keyboard and layout tests
+├── tests.rs        deterministic state, keyboard and layout tests
+├── main.rs         the choisir binary: exit code and error rendering
+├── cli.rs          its arguments and dispatch
+└── cli/            its commands, choice parsing, results, failures and Ctrl+C handling
 ```
 
-There is no binary. Anything `pub` in `lib.rs` is public API, so keep the
-surface small and deliberate.
+Dependencies point inward. Nothing in the library knows a command exists.
+Anything `pub` in `lib.rs` is public API, so keep the surface small and deliberate.
+The binary's options, output and exit codes are public too: scripts depend on them.
 
 ## Style
 

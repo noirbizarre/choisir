@@ -120,19 +120,30 @@ optional comprehensive check.
 
 ## Tasks
 
+Commit `Cargo.lock`: local build, test, coverage and lint tasks use `--locked`,
+as does CI, to enforce the committed dependency versions without updating them.
+If the lockfile is missing in a fresh project, run `cargo generate-lockfile`
+before running these commands.
+
+Dependency updates are explicit: run `cargo update` (or `cargo update -p <package>`
+for a targeted update), review the `Cargo.lock` diff, run the relevant checks and
+commit the updated lockfile. After intentionally changing dependencies in
+`Cargo.toml`, update the lockfile explicitly before running locked tasks.
+
 `mise build` uses source/output freshness checks to avoid starting Cargo when
 nothing changed. Cargo handles incremental compilation whenever the task runs, with mbx caching.
 The default tracks `src/`, `build.rs`, the manifests, toolchain and Cargo config,
-and checks the debug library output.
+and checks the debug binary and library outputs.
 Extend `tasks.build.sources` for external path dependencies or build assets.
 Adjust its outputs for custom target directories or compilation targets.
 After changing environment-only inputs such as `RUSTFLAGS` or `RUSTUP_TOOLCHAIN`,
-use `mise run --force build`. Use `mise exec -- cargo build` directly for one-off
+use `mise run --force build`. Use `mise exec -- cargo build --locked --features cli` directly for one-off
 profile/target options.
 
 | Command | What it does |
 |---|---|
 | `mise build` | Build the project |
+| `mise cli` | Run `choisir` from source (passes flags through) |
 | `mise test` | Run the tests (accepts nextest selectors) |
 | `mise cover` | Run the tests with coverage |
 | `mise format` | Format |
@@ -153,7 +164,8 @@ profile/target options.
 
 `mise <task>` is a shorthand for `mise run <task>`, but a builtin subcommand of
 the same name wins it silently — which is why the format task is `format` and
-not `fmt` (`mise fmt` formats `mise.toml`). Prefer the explicit
+not `fmt` (`mise fmt` formats `mise.toml`), and why running the binary is
+`mise cli` and not `mise run` (`mise run` runs a task). Prefer the explicit
 `mise run <task>` in scripts: mise can claim a new name in any release.
 
 ## Before you push
@@ -217,7 +229,7 @@ Releases are run by [gh-ship](https://github.com/noirbizarre/gh-ship).
 3. gh-ship opens (or updates) the Release PR from `release/next`. Review it.
 4. Merging it triggers 🚢 Ship again, where `gh ship run` selects publication: it tags the
    merge commit, creates a draft release, dispatches 📦 Publish Release to
-   publish to crates.io, then makes the
+   attach the binaries and publish to crates.io, then makes the
    release public.
 
 Nothing to release is the normal case for step 1, and costs one workflow run
@@ -247,6 +259,10 @@ Also configure:
 - ownership of the crate name `choisir` on crates.io, and Trusted Publishing
   configured for owner `noirbizarre`, repository `choisir`, workflow
   `publish-release.yaml`, and environment `release`.
+- a `homebrew` environment holding the secret `TAP_TOKEN`, scoped to push to
+  `noirbizarre/homebrew-tap` only.
+- an `aur` environment holding the secret `AUR_SSH_PRIVATE_KEY`, for the AUR
+  account that owns the `choisir-bin` package.
 
 ### Documentation and coverage services
 
@@ -281,11 +297,14 @@ project belongs in the template, not here.
 
 ## Selection-specific validation
 
-The `fuzzy`, `regex` and Dialoguer theme compatibility features must remain optional.
+The `cli`, `fuzzy`, `regex` and Dialoguer theme compatibility features must remain optional.
+`mise build` and `mise test` enable `cli`, which itself enables `fuzzy`, `regex` and `dialoguer-password`.
+Run the commands below to test the library without them.
 Alongside the normal Rust checks, use:
 
 ```bash
 mise exec -- cargo nextest run --all-targets --no-default-features
+mise exec -- cargo nextest run --all-targets --no-default-features --features cli
 mise exec -- cargo nextest run --all-targets --no-default-features --features fuzzy
 mise exec -- cargo nextest run --all-targets --no-default-features --features regex
 mise exec -- cargo nextest run --all-targets --no-default-features --features dialoguer-password
@@ -296,11 +315,11 @@ mise exec -- cargo nextest run --all-targets --no-default-features --features te
 mise exec -- cargo nextest run --all-targets --all-features
 mise exec -- cargo test --doc --all-features
 mise exec -- cargo doc --no-deps --all-features
-mise exec -- cargo tree --no-default-features -e normal
+mise run lint:deps
 ```
 
-The last command must not include regex, Frizbee, fuzzy-matcher or Indicatif. All-target testing compiles the
-examples, including fuzzy examples when enabled. State transitions, key decoding and frame layout have
+The last command fails when the library depends on something only an optional feature needs. All-target testing
+compiles the examples, including fuzzy examples when enabled. State transitions, key decoding and frame layout have
 deterministic unit tests; public API tests do not require a real terminal.
 `ThemeDecorator` must forward all unconditional hooks and each explicitly enabled upstream hook family.
 Sentinel tests in `src/theme/decorator_tests.rs` distinguish exact delegation from inherited trait defaults.
@@ -325,8 +344,9 @@ bounded to neighboring viewports and preserve hidden checks and original-order r
 
 Input has deterministic grapheme-editor, typed-submission, layout and cursor-aware session tests in
 `src/input/tests.rs`. Changes to terminal interaction also warrant a real PTY smoke check for Ctrl+C,
-terminal-mode/cursor restoration, shorter ghost replacement and stdout redirection. Keep PTY tooling out of
-ordinary build dependencies. Built-in Input constraints are checked on Enter against original typed values;
+terminal-mode/cursor restoration, shorter ghost replacement and stdout redirection. Keep PTY tooling in the
+Unix dev-dependencies, out of ordinary build dependencies.
+Built-in Input constraints are checked on Enter against original typed values;
 rendering counts graphemes but never calls mutable validators or matches patterns. Pattern tests/API are gated
 by `regex`. Input uses Dialoguer's Theme and InputValidator traits; Password remains Dialoguer-owned.
 Custom input formatters must preserve layout-owned newlines for exact Below editor placement.
@@ -334,6 +354,15 @@ Below confirmation formatters must preserve the supplied layout newline and priv
 forwarding the prompt argument verbatim supports multiline headings and controls. Inline mode needs no boundary.
 Confirm placement and overflow tests live in `src/confirm.rs` and `src/layout/tests.rs`; session transcripts in
 `src/interaction.rs` verify that resizing and cancellation clear every heading and control row.
+
+## Command-line tool validation
+
+`mise cli <arguments>` runs the tool from source. `tests/cli.rs` covers what it does without a terminal.
+`tests/cli_terminal.rs` runs it in a pseudo-terminal with stdout redirected, on Unix only: keep a test there for each
+command, because scripted sessions do not show which stream a prompt reaches. Check the prompts manually on Windows.
+
+The options, output formats and exit codes described in `docs/cli.md` are a public interface. Changing one breaks
+scripts, so treat it as a breaking change.
 
 ## Terminal recordings
 

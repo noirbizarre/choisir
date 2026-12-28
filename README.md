@@ -25,6 +25,9 @@ No `Clone` or `Display` implementation required.
 Use **choisir** for Input, Select, MultiSelect and keyboard-navigable Confirm buttons, **dialoguer** for Password and themes,
 and **console** for terminal capabilities.
 
+**Writing a shell script?** The optional [`choisir` command-line tool](#command-line-tool) provides the same prompts,
+plus a spinner and a progress bar.
+
 ## Installation
 
 ```bash
@@ -42,6 +45,33 @@ The independent `regex` feature enables Input pattern constraints using Rust's `
 Neither regex nor Frizbee is compiled without its feature.
 Theme forwarding for upstream Dialoguer Password/FuzzySelect has separate opt-in compatibility features;
 `dialoguer-fuzzy-select` enables upstream `fuzzy-matcher` without changing choisir's search backend.
+
+## Command-line tool
+
+```bash
+brew install noirbizarre/tap/choisir           # Homebrew, on macOS and Linux
+paru -S choisir-bin                            # Arch Linux, or your AUR helper of choice
+cargo binstall choisir                         # Executable from the GitHub release
+cargo install --locked choisir --features cli  # Compiled from source
+```
+
+Or download the executable for your platform from the
+[latest release](https://github.com/noirbizarre/choisir/releases/latest).
+
+```bash
+name=$(choisir input --prompt "Project name" --min-length 2)
+token=$(choisir password --prompt "API token")
+environment=$(choisir select --prompt Environment dev staging production)
+git branch --format='%(refname:short)' | choisir multi-select --prompt Branches --search fuzzy
+choisir confirm "Deploy to $environment?" && ./deploy.sh
+choisir spin --title Installing -- npm ci
+./copy-files.sh | choisir progress --total 120
+```
+
+Prompts are drawn on stderr and results are written to stdout. Exit codes tell an answer, a cancelled prompt and an
+error apart. See the [command-line tool guide](docs/cli.md) for the exit codes, JSON choices and a complete script.
+
+The library does not depend on the tool: without the `cli` feature, none of its dependencies are compiled.
 
 ## Usage
 
