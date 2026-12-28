@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0](https://github.com/noirbizarre/choisir/compare/0.4.0..0.5.0) - 2026-12-28
+
+### 💫 Features
+
+- **cli** Add an optional command-line tool for scripts ([#20](https://github.com/noirbizarre/choisir/issues/20)) - ([87a8fcc](https://github.com/noirbizarre/choisir/commit/87a8fccaa1675477d47e74d95c47e619e2398353))
+
+### 📚 Documentation
+
+- Add demos to the command-line tool guide ([#21](https://github.com/noirbizarre/choisir/issues/21)) - ([36f95e4](https://github.com/noirbizarre/choisir/commit/36f95e4a0d8d60f9531c8fca01231686077a88f8))
+
+### 🏗️ Build
+
+- **deps** Bump the rust-dependencies group with 3 updates ([#17](https://github.com/noirbizarre/choisir/issues/17)) - ([ee69713](https://github.com/noirbizarre/choisir/commit/ee69713841be7a01b8f83443f66d721b648588df))
+
 ## [0.4.0](https://github.com/noirbizarre/choisir/compare/0.3.0..0.4.0) - 2026-12-02
 
 ### 💫 Features
