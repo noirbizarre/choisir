@@ -1,7 +1,8 @@
 # choisir — A toolkit for interactive terminal choices, built on Dialoguer.
 #
-# Single crate, library only (`src/lib.rs`). Cargo discovers the target on its
-# own.
+# Single crate, library (`src/lib.rs`) + binary (`src/main.rs`). Cargo discovers
+# both targets automatically. Runtime module ownership belongs to the project;
+# this manifest does not require the binary to delegate to the library.
 
 [package]
 name = "choisir"
@@ -21,6 +22,44 @@ repository = "https://github.com/noirbizarre/choisir"
 readme = "README.md"
 keywords = ["cli", "menu", "prompt", "select", "fuzzy"]
 categories = ["command-line-interface"]
+
+# cargo-binstall otherwise derives an asset name from the target triple, and
+# the publish workflow's assets carry short platform suffixes instead (the
+# `asset` field of each entry in `data/targets.toml`). A wrong guess is not an
+# error: binstall silently falls back to compiling from source, which is the
+# slow path this exists to avoid. So every target the publish workflow builds
+# is mapped by hand, from that same catalogue — one override per selected
+# target, so this list never drifts from the publish matrix.
+#
+# `pkg-fmt = "bin"`: the publish workflow uploads the raw executable, not an
+# archive — see publish-release.yaml's "Build and stage the asset" step.
+[package.metadata.binstall]
+pkg-fmt = "bin"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/{ version }/choisir_{ version }_linux-amd64-musl"
+
+[package.metadata.binstall.overrides.aarch64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/{ version }/choisir_{ version }_linux-arm64-musl"
+
+[package.metadata.binstall.overrides.x86_64-apple-darwin]
+pkg-url = "{ repo }/releases/download/{ version }/choisir_{ version }_darwin-amd64"
+
+[package.metadata.binstall.overrides.aarch64-apple-darwin]
+pkg-url = "{ repo }/releases/download/{ version }/choisir_{ version }_darwin-arm64"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/{ version }/choisir_{ version }_windows-amd64.exe"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/{ version }/choisir_{ version }_windows-arm64.exe"
+
+# Opt-in, so that depending on the library never compiles the binary's
+# dependencies. Cargo skips the binary silently when the feature is off.
+[[bin]]
+name = "choisir"
+path = "src/main.rs"
+required-features = ["cli"]
 
 # Keep line-number backtraces without full debugger information, reducing
 # compilation IO, link time and the size of dev/test outputs.
@@ -55,8 +94,7 @@ strip = true
 # Errors & diagnostics. `thiserror` for typed errors inside the library,
 # `miette` to render them at the binary edge.
 thiserror = "2"
-# No `fancy` feature: that is the binary's terminal rendering, and a library
-# should leave it to whoever links it.
+# `fancy` is the binary's terminal rendering: the `cli` feature turns it on.
 miette = "7"
 
 dialoguer = { version = "0.12", default-features = false }
@@ -68,8 +106,30 @@ regex = { version = "1", optional = true }
 # Only names the matcher argument in optional upstream Dialoguer Theme hooks.
 fuzzy-matcher = { version = "0.3.7", optional = true }
 
+# CLI: optional, enabled by the `cli` feature only.
+clap = { version = "4", features = ["derive", "wrap_help"], optional = true }
+ctrlc = { version = "3", optional = true }
+indicatif = { version = "0.18", optional = true }
+serde_json = { version = "1", features = ["preserve_order"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# Puts terminal echo back when Ctrl+C ends the process during a password prompt.
+rustix = { version = "1", features = ["termios"], optional = true }
+
 [features]
 default = []
+# Everything only the binary needs. Never add a library dependency here.
+cli = [
+  "dep:clap",
+  "dep:ctrlc",
+  "dep:indicatif",
+  "dep:rustix",
+  "dep:serde_json",
+  "dialoguer-password",
+  "fuzzy",
+  "miette/fancy",
+  "regex",
+]
 fuzzy = ["dep:frizbee"]
 regex = ["dep:regex"]
 dialoguer-password = ["dialoguer/password"]
@@ -92,6 +152,18 @@ required-features = ["regex"]
 name = "scripted_session"
 required-features = ["testing"]
 
+[[test]]
+name = "cli"
+required-features = ["cli"]
+
+[[test]]
+name = "cli_terminal"
+required-features = ["cli"]
+
 [dev-dependencies]
 # The lifecycle API is progress-library agnostic; only its runnable integration example uses indicatif.
 indicatif = "0.18"
+
+[target.'cfg(unix)'.dev-dependencies]
+# Runs the executable in a real terminal: scripts depend on what reaches stdout, which no scripted session shows.
+portable-pty = "0.9"

@@ -35,8 +35,70 @@ env:
 
 jobs:
 
+  build:
+    name: 🏗️ Build (${{ matrix.build.label }})
+    runs-on: ${{ matrix.build.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        build:
+          - { label: linux-amd64-musl, target: x86_64-unknown-linux-musl, runner: ubuntu-latest, cross: true }
+          - { label: linux-arm64-musl, target: aarch64-unknown-linux-musl, runner: ubuntu-latest, cross: true }
+          - { label: darwin-amd64, target: x86_64-apple-darwin, runner: macos-latest }
+          - { label: darwin-arm64, target: aarch64-apple-darwin, runner: macos-latest }
+          - { label: windows-amd64, target: x86_64-pc-windows-msvc, runner: windows-latest, ext: ".exe" }
+          - { label: windows-arm64, target: aarch64-pc-windows-msvc, runner: windows-11-arm, ext: ".exe" }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Every matrix leg uses the immutable run commit, even if a tag or main moves later.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.build.target }}
+      # Bootstrap the toolchain before relocating temporary storage, but keep cache cleanup before drive teardown.
+      - name: Tune Windows runner
+        uses: ./.github/actions/setup-windows
+        if: runner.os == 'Windows'
+      # Published binaries must not depend on shared compiler-output caches.
+      - uses: jdx/mr-boxington-action@v1
+        with:
+          backend: local
+      - uses: taiki-e/install-action@cross
+        if: matrix.build.cross
+      # Standalone Windows binaries must start without a separately installed redistributable.
+      - name: Statically link the MSVC C runtime
+        if: endsWith(matrix.build.target, 'windows-msvc')
+        run: echo "RUSTFLAGS=${RUSTFLAGS} -C target-feature=+crt-static" >> "$GITHUB_ENV"
+      - name: Verify Windows build storage
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/actions/setup-windows/verify.ps1
+      - name: Build and stage the asset
+        env:
+          TARGET: ${{ matrix.build.target }}
+          LABEL: ${{ matrix.build.label }}
+          CROSS: ${{ matrix.build.cross }}
+          EXT: ${{ matrix.build.ext }}
+        run: |
+          if [ "${CROSS:-}" = true ]; then
+            cross build --release --locked --features cli --target "$TARGET"
+          else
+            mbx build --release --locked --features cli --target "$TARGET"
+          fi
+          mkdir -p dist
+          cp "target/${TARGET}/release/choisir${EXT:-}" "dist/choisir_${TAG}_${LABEL}${EXT:-}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: asset-${{ matrix.build.label }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: 🚀 Publish
+    needs: build
     runs-on: ubuntu-latest
     # Only uploads serialize; builds remain parallel and no partial upload is cancelled.
     concurrency:
@@ -53,6 +115,45 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: asset-*
+          merge-multiple: true
+          path: dist
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- * > SHA256SUMS
+      - uses: actions/create-github-app-token@v3
+        id: app-token
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+      - name: Ensure the prerelease exists
+        if: ${{ !startsWith(inputs.ref || github.ref, 'refs/tags/') }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" \
+              --notes 'Development build' --prerelease --latest=false
+      - name: Upload assets to the release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh release upload "$TAG" dist/* --clobber
+      - name: Update the rolling prerelease tag
+        if: ${{ !startsWith(inputs.ref || github.ref, 'refs/tags/') }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: >-
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}"
+          -f sha="$GITHUB_SHA" -F force=true --silent
+      - name: Finalize the prerelease
+        if: ${{ !startsWith(inputs.ref || github.ref, 'refs/tags/') }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh release edit "$TAG" --title "$TAG" --prerelease --draft=false --latest=false \
+            --notes "Main SHA: ${GITHUB_SHA}. CI: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
       - uses: dtolnay/rust-toolchain@stable
         if: startsWith(inputs.ref || github.ref, 'refs/tags/')
       - uses: jdx/mr-boxington-action@v1
