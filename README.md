@@ -27,6 +27,14 @@
 cargo install --locked choisir --features cli
 ```
 
+```bash
+brew install noirbizarre/homebrew-tap/choisir
+```
+
+```bash
+paru -S choisir-bin  # or your AUR helper of choice
+```
+
 Or download a binary for your platform from the
 [latest release](https://github.com/noirbizarre/choisir/releases/latest).
 
