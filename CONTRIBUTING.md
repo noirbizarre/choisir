@@ -120,19 +120,30 @@ optional comprehensive check.
 
 ## Tasks
 
+Commit `Cargo.lock`: local build, test, coverage and lint tasks use `--locked`,
+as does CI, to enforce the committed dependency versions without updating them.
+If the lockfile is missing in a fresh project, run `cargo generate-lockfile`
+before running these commands.
+
+Dependency updates are explicit: run `cargo update` (or `cargo update -p <package>`
+for a targeted update), review the `Cargo.lock` diff, run the relevant checks and
+commit the updated lockfile. After intentionally changing dependencies in
+`Cargo.toml`, update the lockfile explicitly before running locked tasks.
+
 `mise build` uses source/output freshness checks to avoid starting Cargo when
 nothing changed. Cargo handles incremental compilation whenever the task runs, with mbx caching.
 The default tracks `src/`, `build.rs`, the manifests, toolchain and Cargo config,
-and checks the debug library output.
+and checks the debug binary and library outputs.
 Extend `tasks.build.sources` for external path dependencies or build assets.
 Adjust its outputs for custom target directories or compilation targets.
 After changing environment-only inputs such as `RUSTFLAGS` or `RUSTUP_TOOLCHAIN`,
-use `mise run --force build`. Use `mise exec -- cargo build` directly for one-off
+use `mise run --force build`. Use `mise exec -- cargo build --locked --features cli` directly for one-off
 profile/target options.
 
 | Command | What it does |
 |---|---|
 | `mise build` | Build the project |
+| `mise cli` | Run `choisir` from source (passes flags through) |
 | `mise test` | Run the tests (accepts nextest selectors) |
 | `mise cover` | Run the tests with coverage |
 | `mise format` | Format |
@@ -153,7 +164,8 @@ profile/target options.
 
 `mise <task>` is a shorthand for `mise run <task>`, but a builtin subcommand of
 the same name wins it silently — which is why the format task is `format` and
-not `fmt` (`mise fmt` formats `mise.toml`). Prefer the explicit
+not `fmt` (`mise fmt` formats `mise.toml`), and why running the binary is
+`mise cli` and not `mise run` (`mise run` runs a task). Prefer the explicit
 `mise run <task>` in scripts: mise can claim a new name in any release.
 
 ## Before you push
@@ -217,7 +229,7 @@ Releases are run by [gh-ship](https://github.com/noirbizarre/gh-ship).
 3. gh-ship opens (or updates) the Release PR from `release/next`. Review it.
 4. Merging it triggers 🚢 Ship again, where `gh ship run` selects publication: it tags the
    merge commit, creates a draft release, dispatches 📦 Publish Release to
-   publish to crates.io, then makes the
+   attach the binaries and publish to crates.io, then makes the
    release public.
 
 Nothing to release is the normal case for step 1, and costs one workflow run

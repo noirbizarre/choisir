@@ -21,11 +21,12 @@ checks is a comment, and it will be violated.
 ```text
 src/
 ├── lib.rs      the library surface
+├── main.rs     the choisir binary
+├── cli.rs      argument types only
 └── error.rs    the crate's error type
 ```
 
-There is no binary. Anything `pub` in `lib.rs` is public API, so keep the
-surface small and deliberate.
+Dependencies point inward. Nothing in the library knows a command exists.
 
 ## Style
 
@@ -33,8 +34,8 @@ surface small and deliberate.
 says what. Ideally naming the failure it prevents. A comment that restates the
 code is worse than none.
 
-**Errors are typed and actionable.** `thiserror` for the error type, `miette`'s `Diagnostic` so a caller can
-render it as it likes. A diagnostic must carry the two things the user does not
+**Errors are typed and actionable.** `thiserror` for the library, `miette` at
+the binary edge. A diagnostic must carry the two things the user does not
 already know: what specifically failed, and what to do about it. Diagnostic
 codes are `choisir::<module>::<kind>`, and a code is a public identifier
 users grep for — renaming one is a breaking change.

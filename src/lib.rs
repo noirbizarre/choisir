@@ -1,7 +1,8 @@
 //! A toolkit for interactive terminal choices, built on Dialoguer.
 //!
-//! Add the crate-level overview here: what the library offers and a short
-//! usage example, which `cargo test` then runs as a doc test.
+//! The engine lives here; `src/main.rs` is a thin CLI over it. That split is
+//! what lets the integration tests assert against the library for behaviour
+//! and against the binary for output.
 
 // miette's `Diagnostic` payloads carry source text and spans, which puts most
 // error variants past clippy's 128-byte `Result` threshold. The lint is right

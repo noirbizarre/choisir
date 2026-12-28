@@ -65,7 +65,7 @@ depends = ["format", "lint", "lint:actions", "lint:md", "build", "test"]
 
 [tasks.build]
 description = "Build the project"
-run = "cargo build"
+run = "cargo build --locked --features cli"
 sources = [
   "Cargo.toml",
   "Cargo.lock",
@@ -77,17 +77,19 @@ sources = [
   "src/**",
 ]
 outputs = [
+  'target/debug/choisir{% if os() == "windows" %}.exe{% endif %}',
   "target/debug/libchoisir.rlib",
 ]
 
 [tasks.test]
 description = "Run tests (accepts nextest selectors)"
 raw_args = true
-run = "cargo nextest run"
+run = "cargo nextest run --locked --features cli"
 
 [tasks.cover]
 description = "Run tests with coverage"
-run = "cargo llvm-cov nextest"
+raw_args = true
+run = "cargo llvm-cov nextest --locked --features cli"
 
 [tasks.format]
 description = "Format the code"
@@ -99,7 +101,7 @@ run = "cargo fmt --all -- --check"
 
 [tasks.lint]
 description = "Lint the code"
-run = "cargo clippy --all-targets --all-features -- -D warnings"
+run = "cargo clippy --locked --all-targets --all-features -- -D warnings"
 
 [tasks.spell]
 description = "Check spelling"
@@ -132,6 +134,17 @@ depends = ["format:check", "lint", "lint:actions", "lint:md", "spell", "test"]
 [tasks.ci]
 description = "Everything CI runs, locally"
 depends = ["check"]
+
+# --- choisir itself ---------------------------------------------------
+
+[tasks.cli]
+description = "Run choisir from source"
+raw_args = true
+run = "cargo run --locked --features cli --bin choisir --"
+
+[tasks.setup]
+description = "Install choisir locally, into ~/.cargo/bin"
+run = "cargo install --locked --path . --features cli --force"
 
 # --- Release ----------------------------------------------------------------
 
