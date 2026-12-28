@@ -12,7 +12,7 @@ keep Frizbee behind the optional `fuzzy` feature and regex patterns behind `rege
 This is not a general-purpose terminal UI framework.
 
 The optional `choisir` binary (feature `cli`) exposes these prompts, Dialoguer's Password and Indicatif's progress
-to scripts in any language. It is a consumer of the public API: a capability it lacks belongs in the library first.
+to shell scripts. It is a consumer of the public API: a capability it lacks belongs in the library first.
 
 ## Non-negotiable invariants
 

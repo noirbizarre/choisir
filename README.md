@@ -25,8 +25,8 @@ No `Clone` or `Display` implementation required.
 Use **choisir** for Input, Select, MultiSelect and keyboard-navigable Confirm buttons, **dialoguer** for Password and themes,
 and **console** for terminal capabilities.
 
-**Not writing Rust?** The optional [`choisir` command-line tool](#command-line-tool) gives shell scripts and
-other languages the same prompts, plus a spinner and a progress bar.
+**Writing a shell script?** The optional [`choisir` command-line tool](#command-line-tool) provides the same prompts,
+plus a spinner and a progress bar.
 
 ## Installation
 
@@ -66,8 +66,7 @@ choisir spin --title Installing -- npm ci
 ```
 
 Prompts are drawn on stderr and results are written to stdout. Exit codes tell an answer, a cancelled prompt and an
-error apart. See the [command-line tool guide](docs/cli.md) for the exit codes, JSON choices, and Bash, Python and
-Go examples.
+error apart. See the [command-line tool guide](docs/cli.md) for the exit codes, JSON choices and a complete script.
 
 The library does not depend on the tool: without the `cli` feature, none of its dependencies are compiled.
 

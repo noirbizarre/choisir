@@ -1,7 +1,7 @@
 # Command-line tool
 
-The `choisir` executable gives scripts the prompts of the Rust library, a spinner and a progress bar.
-It works from any language able to run a command. It is inspired by [Gum](https://github.com/charmbracelet/gum),
+The `choisir` executable gives shell scripts the prompts of the Rust library, a spinner and a progress bar.
+It is inspired by [Gum](https://github.com/charmbracelet/gum),
 whose maintainers and contributors deserve the credit for the idea.
 
 ## Installation
@@ -128,84 +128,19 @@ done | choisir progress --title Resizing --total "$total"
 Each line moves the bar: `12` moves to 12 and `+1` moves forward by 1. Text after the number is displayed beside
 the bar. In Bash, use `set -o pipefail` to detect a failure of the command feeding the bar.
 
-## From other languages
-
-Capture stdout only, and leave stdin and stderr connected to the terminal.
-
-### Bash
+## Complete script
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 
 environment=$(choisir select --prompt Environment dev staging production) || exit
-mapfile -t services < <(choisir multi-select --prompt Services api worker web)
+services=$(choisir multi-select --prompt Services --min 1 api worker web) || exit
+choisir confirm "Deploy to $environment?" || exit
 
-choisir confirm "Deploy ${services[*]} to $environment?" || exit
-choisir spin --title Deploying -- ./deploy.sh "$environment" "${services[@]}"
+for service in $services; do
+  choisir spin --title "Deploying $service" -- ./deploy.sh "$environment" "$service"
+done
 ```
 
-### Python
-
-```python
-import json
-import subprocess
-import sys
-import tempfile
-
-
-def select(prompt, choices):
-    """Return the chosen value, or None when cancelled."""
-    # A file rather than stdin, which also works on Windows.
-    with tempfile.TemporaryDirectory() as directory:
-        path = f"{directory}/choices.json"
-        with open(path, "w", encoding="utf-8") as file:
-            json.dump(choices, file)
-        result = subprocess.run(
-            ["choisir", "select", "--prompt", prompt, "--input-file", path,
-             "--input-format", "json", "--output-format", "json"],
-            stdout=subprocess.PIPE,
-        )
-    if result.returncode == 130:
-        return None
-    result.check_returncode()
-    return json.loads(result.stdout)
-
-
-port = select("Port", [{"value": 80, "label": "HTTP"}, {"value": 443, "label": "HTTPS"}])
-if port is None:
-    sys.exit("Nothing selected")
-print(port + 1)
-```
-
-### Go
-
-```go
-package main
-
-import (
-	"errors"
-	"fmt"
-	"os"
-	"os/exec"
-	"strings"
-)
-
-func main() {
-	command := exec.Command("choisir", "input", "--prompt", "Name")
-	command.Stdin = os.Stdin
-	command.Stderr = os.Stderr
-	output, err := command.Output()
-
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 130 {
-		fmt.Println("Cancelled")
-		return
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	fmt.Println("Hello", strings.TrimSuffix(string(output), "\n"))
-}
-```
+`|| exit` ends the script with the exit code of the prompt, so its caller can also recognize a cancelled prompt.

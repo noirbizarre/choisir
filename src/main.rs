@@ -1,4 +1,4 @@
-//! The choisir binary: interactive prompts and progress for scripts in any language.
+//! The choisir binary: interactive prompts and progress for shell scripts.
 
 mod cli;
 

@@ -26,7 +26,7 @@ Exit codes:
 spin returns the exit code of the command it runs, or 126/127 when the
 command cannot start.";
 
-/// Interactive prompts, choices and progress for scripts.
+/// Interactive prompts, choices and progress for shell scripts.
 ///
 /// Prompts are drawn on stderr. Results are written to stdout.
 #[derive(Debug, Parser)]
