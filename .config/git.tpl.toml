@@ -29,6 +29,11 @@ mbx = true
 msrv = true
 msrv_version = "1.89"
 owner = "noirbizarre"
+platforms = [
+    "linux",
+    "macos",
+    "windows",
+]
 publish = true
 rolling_prerelease = false
 service = false
