@@ -234,8 +234,8 @@ run = "vhs validate 'docs/vhs/*.tape'"
 
 [tasks.demo]
 description = "Regenerate one VHS demo GIF"
-depends = ["examples:build", "demos:validate"]
-tools = { vhs = "0.12.1" }
+depends = ["build", "examples:build", "demos:validate"]
+tools = { vhs = "0.12.1", ttyd = { version = "1.7.7", os = ["linux", "windows"] } }
 usage = '''
 arg "<name>" help="Demo to record" {
   choices run="ls docs/vhs | grep .tape | sed 's/\\.tape//'"
@@ -245,6 +245,6 @@ run = 'vhs "docs/vhs/${usage_name?}.tape"'
 
 [tasks.demos]
 description = "Regenerate all VHS demo GIFs"
-depends = ["examples:build", "demos:validate"]
-tools = { vhs = "0.12.1" }
+depends = ["build", "examples:build", "demos:validate"]
+tools = { vhs = "0.12.1", ttyd = { version = "1.7.7", os = ["linux", "windows"] } }
 run = 'for tape in docs/vhs/*.tape; do vhs "$tape" || exit; done'
