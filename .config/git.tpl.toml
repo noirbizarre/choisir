@@ -8,8 +8,9 @@
 source = "https://github.com/noirbizarre/rust.tpl"
 
 [answers]
-archive = false
-aur = false
+archive = true
+aur = true
+aur_package_name = "choisir-bin"
 author = "Axel Haustant"
 bin_feature = "cli"
 bin_name = "choisir"
@@ -20,7 +21,8 @@ crate = "choisir"
 description = "A toolkit for interactive terminal choices, built on Dialoguer."
 docs = false
 gh_ship_token_mode = "app"
-homebrew = false
+homebrew = true
+homebrew_tap = "noirbizarre/homebrew-tap"
 keywords = "cli, menu, prompt, select, fuzzy"
 kind = "library+binary"
 logos = []
@@ -38,6 +40,8 @@ publish = true
 rolling_prerelease = false
 service = false
 targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-musl",
     "x86_64-apple-darwin",

@@ -7,7 +7,10 @@ whose maintainers and contributors deserve the credit for the idea.
 ## Installation
 
 ```bash
-cargo install --locked choisir --features cli
+brew install noirbizarre/tap/choisir           # Homebrew, on macOS and Linux
+paru -S choisir-bin                            # Arch Linux, or your AUR helper of choice
+cargo binstall choisir                         # Executable from the GitHub release
+cargo install --locked choisir --features cli  # Compiled from source
 ```
 
 Or download the executable for your platform from the

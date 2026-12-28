@@ -259,6 +259,10 @@ Also configure:
 - ownership of the crate name `choisir` on crates.io, and Trusted Publishing
   configured for owner `noirbizarre`, repository `choisir`, workflow
   `publish-release.yaml`, and environment `release`.
+- a `homebrew` environment holding the secret `TAP_TOKEN`, scoped to push to
+  `noirbizarre/homebrew-tap` only.
+- an `aur` environment holding the secret `AUR_SSH_PRIVATE_KEY`, for the AUR
+  account that owns the `choisir-bin` package.
 
 ### Documentation and coverage services
 
