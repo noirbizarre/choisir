@@ -51,6 +51,15 @@ port=$(choisir input --prompt Port --type integer --min 1024 --default 8080)
 
 The user corrects an invalid answer in place: the script only receives a valid one.
 
+Press Enter to accept the default, or type to replace it:
+
+```bash
+owner=$(choisir input --prompt "GitHub owner" --default noirbizarre)
+echo "Owner: $owner"
+```
+
+![Typing a shorter value replaces the default preview](assets/input-ghost.gif)
+
 ### Ask for a secret
 
 ```bash
@@ -59,6 +68,16 @@ password=$(choisir password --prompt "New password" --confirm)
 ```
 
 The secret is not displayed. It is written to stdout, so always capture it.
+
+The secret stays hidden while the user types, and `--confirm` asks for it a second time:
+
+```bash
+token=$(choisir password --prompt "API token")
+password=$(choisir password --prompt "New password" --confirm)
+echo "Secrets received"
+```
+
+![Entering a secret, then a new password and its confirmation](assets/password.gif)
 
 ### Ask a yes/no question
 
@@ -69,6 +88,26 @@ fi
 ```
 
 An `if` treats "No" and a cancelled question alike. Check for 130 to tell them apart.
+
+Choose with the arrow keys or with Y and N, and place the buttons beside or below the question:
+
+```bash
+# `confirm` answers through its exit code.
+answer() { choisir confirm "$@" && echo "Confirmed: yes" || echo "Confirmed: no"; }
+
+# The recording runs this first question twice.
+answer "Are you sure?" --default no
+
+answer "Inline without help" --default no
+answer "Inline with help" --default no --help-text "Add a GitHub Actions workflow"
+answer "Below without help" --default no --below
+answer "Below with help" --default no --below --help-text "Add a GitHub Actions workflow"
+answer "Apply the selected configuration changes to every service in this workspace?" --default no
+answer "Below context" --default no --below \
+  --help-text "Help stays above the buttons" --help-position below
+```
+
+![Answering yes/no questions with buttons beside and below the question](assets/inline-confirm.gif)
 
 ### Choose from a list
 
@@ -91,6 +130,110 @@ choisir select --prompt Region --delimiter : \
 `multi-select` writes the values in their original order, one per line, and nothing when none is checked.
 Use `--output-format null` or `--output-format json` when a value can contain a line break.
 
+Filter the choices by typing a part of their label:
+
+```bash
+city=$(choisir select --prompt Destination --search typeahead --delimiter : \
+  1:Paris 2:Berlin 3:Porto 4:Prague)
+echo "City ID: $city"
+```
+
+![Filtering destinations by typing, then choosing one](assets/select.gif)
+
+With fuzzy search, the typed characters do not need to be next to each other:
+
+```bash
+command=$(choisir select --prompt Command --search fuzzy --delimiter : \
+  1:"git status" 2:"git switch" 3:"cargo test" 4:"cargo build")
+echo "Command ID: $command"
+```
+
+![Typing cgt to find cargo test](assets/select-fuzzy.gif)
+
+Ctrl+A inverts every choice, including those hidden by the search:
+
+```bash
+files=$(choisir multi-select --prompt "Files (Ctrl+A inverts even hidden items)" \
+  --search typeahead --selected 1 --counter footer --delimiter : \
+  1:src/lib.rs 2:src/error.rs 3:README.md 4:Cargo.toml)
+echo "File IDs in input order:" $files
+```
+
+![Inverting a selection while the list is filtered](assets/multi-select.gif)
+
+Limit how many choices the user can check with `--min` and `--max`:
+
+```bash
+services=$(choisir multi-select --prompt "Enable services" --min 2 --max 3 --delimiter : \
+  1:API 2:Worker 3:Scheduler 4:Metrics)
+echo "Service IDs:" $services
+```
+
+![Enter and Space enforcing the selection limits](assets/constraints.gif)
+
+Start with some choices checked, using `--selected`:
+
+```bash
+services=$(choisir multi-select --prompt "Enable services" --search typeahead \
+  --selected 1 --min 1 --max 2 --delimiter : \
+  1:API 2:Worker 3:Scheduler 4:Metrics)
+echo "Service IDs:" $services
+```
+
+![Checking and filtering services, starting with one checked](assets/minimal-theme.gif)
+
+Move with `j` and `k` using `--vim`. When search is on, `j` and `k` are search text:
+
+```bash
+service=$(choisir select --prompt "Vim navigation" --vim --delimiter : \
+  api:API worker:Worker metrics:Metrics)
+echo "Service: $service"
+
+city=$(choisir select --prompt "Search keeps j/k" --vim --search typeahead --delimiter : \
+  paris:Paris jaipur:Jaipur kyoto:Kyoto)
+echo "City: $city"
+
+# Move one screen at a time with --pages, and search labels and descriptions.
+selected=$(for id in {0..29}; do
+  description="HTTP endpoint"
+  if ((id % 10 == 5)); then description="Background worker"; fi
+  printf '%d:Service %02d:%s\n' "$id" "$id" "$description"
+done | choisir multi-select --prompt Services \
+  --help-text "Select across pages, or type worker to filter descriptions" \
+  --pages --search typeahead --search-in both --counter footer --delimiter :)
+echo "Selected:" $selected
+
+# Show descriptions beside the labels, and search both.
+service=$(choisir select --prompt "Search labels or descriptions" --help-text "Try HTTP or Redis" \
+  --search typeahead --search-in both --descriptions inline --delimiter : \
+  1:API:"Public HTTP endpoint" \
+  2:Worker:"Background job processing" \
+  3:Cache:"Redis cache storage" \
+  4:"HTTP logs":"HTTP request history")
+echo "Service: $service"
+```
+
+![Vim keys, paging and searching descriptions](assets/advanced-selection.gif)
+
+Use `--no-summary` to remove a prompt from the screen once it is answered:
+
+```bash
+repository=$(choisir select --prompt Repository --no-summary \
+  --help-text "An intermediate choice, without an accepted-answer summary" --delimiter : \
+  work:Work:"Shared repository" personal:Personal:"Private workspace")
+
+checks=$(choisir multi-select --prompt Checks --no-summary \
+  --help-text "Choose at least one; type to filter" \
+  --search typeahead --min 1 --max 2 --counter footer --delimiter : \
+  fmt:Formatting:"Check source layout" \
+  clippy:Lint:"Check code quality" \
+  test:Tests:"Run the test suite")
+
+echo "Repository: $repository; checks:" $checks
+```
+
+![Two prompts that leave no summary, followed by the script output](assets/selection-reporting.gif)
+
 ### Describe choices with JSON
 
 `--input-format json` accepts an array of texts, numbers and objects:
@@ -109,6 +252,31 @@ Use `--output-format null` or `--output-format json` when a value can contain a 
 - `multi-select` also accepts sections: `{"section": "Web", "choices": [80, 443]}`.
 - With `--output-format json`, values keep their JSON type.
 
+A `shortcut` key accepts its choice immediately. A choice keeps its key when another choice is left out:
+
+```bash
+action=$(choisir select --prompt "Writable source" --input-format json <<'JSON'
+[
+  {"value": "Skip", "shortcut": "s"},
+  {"value": "Absorb", "description": "Apply the incoming changes", "shortcut": "a"},
+  {"value": "Diff", "description": "Inspect changes without applying them", "shortcut": "d"}
+]
+JSON
+)
+echo "Action: $action"
+
+action=$(choisir select --prompt "Read-only source" --input-format json <<'JSON'
+[
+  {"value": "Skip", "shortcut": "s"},
+  {"value": "Diff", "description": "Inspect changes without applying them", "shortcut": "d"}
+]
+JSON
+)
+echo "Action: $action"
+```
+
+![Choosing actions with their shortcut keys](assets/item-shortcuts.gif)
+
 ### Show a spinner
 
 ```bash
@@ -117,6 +285,14 @@ choisir spin --title "Installing dependencies" -- npm ci
 
 Output the command writes to the terminal is displayed once it ends, stdout first and then stderr.
 Redirected output is not delayed.
+
+For example, to display a spinner for three seconds:
+
+```bash
+choisir spin --title "Installing dependencies" -- sleep 3
+```
+
+![A spinner displayed while a command runs](assets/spin.gif)
 
 ### Show a progress bar
 
@@ -130,6 +306,17 @@ done | choisir progress --title Resizing --total "$total"
 
 Each line moves the bar: `12` moves to 12 and `+1` moves forward by 1. Text after the number is displayed beside
 the bar. In Bash, use `set -o pipefail` to detect a failure of the command feeding the bar.
+
+For example, to move the bar through 20 steps:
+
+```bash
+for step in {1..20}; do
+  sleep 0.2
+  echo "+1 photo-$step.jpg"
+done | choisir progress --title Resizing --total 20
+```
+
+![A progress bar advancing with each line of input](assets/progress.gif)
 
 ## Complete script
 

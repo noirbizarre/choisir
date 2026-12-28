@@ -366,28 +366,32 @@ scripts, so treat it as a breaking change.
 
 ## Terminal recordings
 
-mise installs [VHS](https://github.com/charmbracelet/vhs) 0.12.1 automatically for recording and tape-validation
-tasks. Install ttyd, FFmpeg and a Chromium-compatible browser separately. The recordings use DejaVu Sans Mono
-and were generated with ttyd 1.7.7. These tools are entirely optional. Run from the repository root:
+mise installs [VHS](https://github.com/charmbracelet/vhs) 0.12.1 automatically for recording and tape-validation tasks,
+and [ttyd](https://github.com/tsl0922/ttyd) 1.7.7 for recording on Linux and Windows. On macOS, install ttyd separately,
+because its releases have no macOS executable. Install FFmpeg, a Chromium-compatible browser and the DejaVu Sans Mono
+font separately: VHS uses another font without an error when DejaVu Sans Mono is missing.
+These tools are entirely optional. Run from the repository root:
 
 ```bash
 mise run demos:validate       # Parse the tapes without recording
-mise run demos                # Build examples, validate tapes and regenerate all GIFs
-mise run demo constraints     # Build examples, validate tapes and regenerate one GIF
+mise run demos                # Build, validate tapes and regenerate all GIFs
+mise run demo constraints     # Build, validate tapes and regenerate one GIF
 ```
 
 Demo names are `select`, `select-fuzzy`, `multi-select`, `constraints`, `minimal-theme`, `dialoguer-prompts`, `inline-confirm`,
 `prompt-layouts`, `layout-constraints`, `description-layouts`, `described-multi-select`, `input-ghost`,
 `input-validation`, `input-layouts`, `input-constraints`, `item-shortcuts`, `advanced-selection`, `selection-reporting`,
-`display-text` and `progress-session`.
-Both recording tasks build all examples
-with all features enabled before recording. Use `mise run examples:build` to build examples on their own, and
-`mise run example <name>` to run any example interactively; `mise run example --help` lists the available names.
+`display-text`, `progress-session`, `password`, `spin` and `progress`.
+Both recording tasks build the `choisir` command and all examples, with all features enabled, before recording. Use
+`mise run examples:build` to build examples on their own, and `mise run example <name>` to run any example
+interactively; `mise run example --help` lists the available names.
 Bulk regeneration stops at the first failed recording and returns its failure status.
 
-The tapes launch prebuilt native debug examples from `target/debug/examples`, use fixed 90-column, 18-row terminals,
-and hide shell setup. If using a custom Cargo target directory or cross-compilation target, adjust the tape's
-executable path to match the build output.
-Output GIFs live in `docs/assets/` and are referenced directly by the README. Review the generated images
-whenever changing interaction or rendering. If browser discovery fails, set `VHS_BROWSER_PATH` to your
+The tapes launch prebuilt native debug examples from `target/debug/examples`, or `target/debug/choisir`, use fixed
+90-column, 18-row terminals, and hide shell setup. If using a custom Cargo target directory or cross-compilation target,
+adjust the tape's executable path to match the build output.
+Output GIFs live in `docs/assets/` and are referenced directly by the README and `docs/cli.md`.
+The shell snippets in `docs/cli.md` reproduce some of these recordings, so update them when a tape or its example
+changes. Review the generated images whenever changing interaction or rendering. If browser discovery fails, set
+`VHS_BROWSER_PATH` to your
 Chromium executable. Do not add VHS to normal builds or required CI.
