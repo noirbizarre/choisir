@@ -69,6 +69,11 @@ pub struct Presentation {
     /// Where to display the explanation.
     #[arg(long, value_name = "POSITION", default_value = "inline")]
     pub help_position: Position,
+    /// Show the keyboard hints.
+    ///
+    /// By default they are shown only when a prompt has keys beyond Enter, Escape and the arrows.
+    #[arg(long, conflicts_with = "hide_keys")]
+    pub show_keys: bool,
     /// Hide the keyboard hints.
     #[arg(long)]
     pub hide_keys: bool,

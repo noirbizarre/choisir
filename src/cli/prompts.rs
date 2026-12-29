@@ -16,7 +16,8 @@ use serde_json::Value;
 use std::{fmt::Display, str::FromStr};
 
 impl Presentation {
-    fn layout(&self) -> PromptLayout {
+    /// `extra_keys` tells whether the prompt has keys a user would not try unprompted.
+    fn layout(&self, extra_keys: bool) -> PromptLayout {
         PromptLayout {
             help_position: match self.help_position {
                 Position::Inline => ContextPosition::Inline,
@@ -24,10 +25,11 @@ impl Presentation {
                 Position::Below => ContextPosition::Below,
                 Position::Footer => ContextPosition::Footer,
             },
-            keybindings_position: if self.hide_keys {
-                ContextPosition::Hidden
-            } else {
+            // Hints repeating Enter, Escape and the arrows only take room away from the question.
+            keybindings_position: if self.show_keys || (extra_keys && !self.hide_keys) {
                 ContextPosition::Footer
+            } else {
+                ContextPosition::Hidden
             },
             ..PromptLayout::default()
         }
@@ -145,7 +147,8 @@ where
     let answer = input
         .with_prompt(args.prompt)
         .with_help(args.presentation.help())
-        .layout(args.presentation.layout())
+        // Editing keys behave as in any text field.
+        .layout(args.presentation.layout(false))
         .report(!args.presentation.no_summary)
         .allow_empty(args.allow_empty)
         .interact()?;
@@ -167,7 +170,8 @@ pub fn password(args: PasswordArgs) -> Result<i32, Failure> {
 }
 
 pub fn confirm(args: ConfirmArgs) -> Result<i32, Failure> {
-    let mut layout = args.presentation.layout();
+    // The buttons already show what can be answered.
+    let mut layout = args.presentation.layout(false);
     if args.below {
         layout.confirm_position = ConfirmPosition::Below;
     }
@@ -186,23 +190,23 @@ pub fn confirm(args: ConfirmArgs) -> Result<i32, Failure> {
     Ok(i32::from(!accepted))
 }
 
-fn choice_layout(args: &ChoiceArgs) -> PromptLayout {
+fn choice_layout(args: &ChoiceArgs, extra_keys: bool) -> PromptLayout {
     PromptLayout {
         description_position: match args.descriptions {
             Descriptions::Below => DescriptionPosition::Below,
             Descriptions::Inline => DescriptionPosition::Inline,
         },
-        ..args.presentation.layout()
+        ..args.presentation.layout(extra_keys)
     }
 }
 
 // Select and MultiSelect expose the same builders without sharing a trait.
 macro_rules! configure {
-    ($widget:expr, $args:expr) => {
+    ($widget:expr, $args:expr, $extra_keys:expr) => {
         $widget
             .with_prompt($args.prompt.as_str())
             .with_help($args.presentation.help())
-            .layout(choice_layout(&$args))
+            .layout(choice_layout(&$args, $extra_keys))
             .report(!$args.presentation.no_summary)
             .search(match $args.search {
                 Search::None => SearchMode::Disabled,
@@ -258,6 +262,10 @@ pub fn select(args: SelectArgs) -> Result<i32, Failure> {
             .position(|choice| choice.selected)
             .unwrap_or_default(),
     };
+    // Vim keys are search text while searching, so they only add keys without it.
+    let extra_keys = args.choices.pages
+        || (args.choices.vim && matches!(args.choices.search, Search::None))
+        || choices.iter().any(|choice| choice.shortcut.is_some());
     let mut select = Select::new()
         .choices(choices.into_iter().map(item))
         .default(default);
@@ -265,7 +273,7 @@ pub fn select(args: SelectArgs) -> Result<i32, Failure> {
         select = select.inline();
     }
     interrupt::restore_terminal()?;
-    let value = configure!(select, args.choices).interact()?;
+    let value = configure!(select, args.choices, extra_keys).interact()?;
     output::one(args.choices.output_format, &value)?;
     Ok(0)
 }
@@ -321,7 +329,8 @@ pub fn multi_select(args: MultiSelectArgs) -> Result<i32, Failure> {
         select = select.max(maximum);
     }
     interrupt::restore_terminal()?;
-    let values = configure!(select, args.choices).interact()?;
+    // Space and Ctrl+A cannot be guessed.
+    let values = configure!(select, args.choices, true).interact()?;
     output::many(args.choices.output_format, values)?;
     Ok(0)
 }
