@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type "target/debug/examples/selection_reporting"
+Type "mise example selection_reporting"
 Enter
 Wait+Screen /Repository/
 Show

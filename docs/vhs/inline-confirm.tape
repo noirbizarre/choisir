@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type "target/debug/examples/inline_confirm"
+Type "mise example inline_confirm"
 Enter
 Wait+Screen /Are you sure/
 Show
@@ -24,7 +24,7 @@ Sleep 1s
 Enter
 Sleep 1s
 Hide
-Type "target/debug/examples/inline_confirm"
+Type "mise example inline_confirm"
 Enter
 Wait+Screen /choose/
 Show
@@ -32,7 +32,7 @@ Sleep 1s
 Type "Y"
 Sleep 1500ms
 Hide
-Type "target/debug/examples/confirm_layouts"
+Type "mise example confirm_layouts"
 Enter
 Wait+Screen /Inline without help/
 Enter

@@ -67,7 +67,7 @@ owner=$(choisir input --prompt "GitHub owner" --default noirbizarre)
 echo "Owner: $owner"
 ```
 
-![Typing a shorter value replaces the default preview](assets/input-ghost.gif)
+![Typing a shorter value replaces the default preview](assets/cli-input.gif)
 
 ### Ask for a secret
 
@@ -99,25 +99,16 @@ fi
 
 An `if` treats "No" and a cancelled question alike. Check for 130 to tell them apart.
 
-Choose with the arrow keys or with Y and N, and place the buttons beside or below the question:
+Choose with the arrow keys or with Y and N. Use `--below` to place the buttons below the question:
 
 ```bash
-# `confirm` answers through its exit code.
-answer() { choisir confirm "$@" && echo "Confirmed: yes" || echo "Confirmed: no"; }
-
-# The recording runs this first question twice.
-answer "Are you sure?" --default no
-
-answer "Inline without help" --default no
-answer "Inline with help" --default no --help-text "Add a GitHub Actions workflow"
-answer "Below without help" --default no --below
-answer "Below with help" --default no --below --help-text "Add a GitHub Actions workflow"
-answer "Apply the selected configuration changes to every service in this workspace?" --default no
-answer "Below context" --default no --below \
-  --help-text "Help stays above the buttons" --help-position below
+choisir confirm "Are you sure?" --default no && echo "Confirmed"
+choisir confirm "Deploy to production?" --default no || echo "Not deployed"
+choisir confirm "Add a workflow?" --below --help-text "Runs the tests on GitHub" \
+  && echo "Added"
 ```
 
-![Answering yes/no questions with buttons beside and below the question](assets/inline-confirm.gif)
+![Answering yes/no questions with buttons beside and below the question](assets/cli-confirm.gif)
 
 ### Choose from a list
 
@@ -148,7 +139,7 @@ city=$(choisir select --prompt Destination --search typeahead --delimiter : \
 echo "City ID: $city"
 ```
 
-![Filtering destinations by typing, then choosing one](assets/select.gif)
+![Filtering destinations by typing, then choosing one](assets/cli-select.gif)
 
 With fuzzy search, the typed characters do not need to be next to each other:
 
@@ -158,7 +149,7 @@ command=$(choisir select --prompt Command --search fuzzy --delimiter : \
 echo "Command ID: $command"
 ```
 
-![Typing cgt to find cargo test](assets/select-fuzzy.gif)
+![Typing cgt to find cargo test](assets/cli-select-fuzzy.gif)
 
 Ctrl+A inverts every choice, including those hidden by the search:
 
@@ -169,17 +160,17 @@ files=$(choisir multi-select --prompt "Files (Ctrl+A inverts even hidden items)"
 echo "File IDs in input order:" $files
 ```
 
-![Inverting a selection while the list is filtered](assets/multi-select.gif)
+![Inverting a selection while the list is filtered](assets/cli-multi-select.gif)
 
 Limit how many choices the user can check with `--min` and `--max`:
 
 ```bash
-services=$(choisir multi-select --prompt "Enable services" --min 2 --max 3 --delimiter : \
-  1:API 2:Worker 3:Scheduler 4:Metrics)
+services=$(choisir multi-select --prompt "Enable services" --min 2 --max 3 \
+  --delimiter : 1:API 2:Worker 3:Scheduler 4:Metrics)
 echo "Service IDs:" $services
 ```
 
-![Enter and Space enforcing the selection limits](assets/constraints.gif)
+![Enter and Space enforcing the selection limits](assets/cli-constraints.gif)
 
 Start with some choices checked, using `--selected`:
 
@@ -190,59 +181,53 @@ services=$(choisir multi-select --prompt "Enable services" --search typeahead \
 echo "Service IDs:" $services
 ```
 
-![Checking and filtering services, starting with one checked](assets/minimal-theme.gif)
+![Checking and filtering services, starting with one checked](assets/cli-selected.gif)
 
 Move with `j` and `k` using `--vim`. When search is on, `j` and `k` are search text:
 
 ```bash
 service=$(choisir select --prompt "Vim navigation" --vim --delimiter : \
   api:API worker:Worker metrics:Metrics)
-echo "Service: $service"
+city=$(choisir select --prompt "Search keeps j/k" --vim --search typeahead \
+  --delimiter : paris:Paris jaipur:Jaipur kyoto:Kyoto)
+echo "Service: $service; city: $city"
+```
 
-city=$(choisir select --prompt "Search keeps j/k" --vim --search typeahead --delimiter : \
-  paris:Paris jaipur:Jaipur kyoto:Kyoto)
-echo "City: $city"
+![Moving with j and k, then typing j to search](assets/cli-vim.gif)
 
-# Move one screen at a time with --pages, and search labels and descriptions.
-selected=$(for id in {0..29}; do
-  description="HTTP endpoint"
-  if ((id % 10 == 5)); then description="Background worker"; fi
-  printf '%d:Service %02d:%s\n' "$id" "$id" "$description"
-done | choisir multi-select --prompt Services \
-  --help-text "Select across pages, or type worker to filter descriptions" \
-  --pages --search typeahead --search-in both --counter footer --delimiter :)
-echo "Selected:" $selected
+Move through a long list one screen at a time with Page Up and Page Down, using `--pages`:
 
-# Show descriptions beside the labels, and search both.
-service=$(choisir select --prompt "Search labels or descriptions" --help-text "Try HTTP or Redis" \
+```bash
+services=$(seq -f "Service %02g" 0 29 \
+  | choisir multi-select --prompt Services --pages --counter footer)
+echo "$services"
+```
+
+![Checking services on several pages](assets/cli-pages.gif)
+
+Show descriptions beside the labels with `--descriptions inline`, and search both with `--search-in both`:
+
+```bash
+service=$(choisir select --prompt "Search labels or descriptions" \
   --search typeahead --search-in both --descriptions inline --delimiter : \
   1:API:"Public HTTP endpoint" \
   2:Worker:"Background job processing" \
   3:Cache:"Redis cache storage" \
   4:"HTTP logs":"HTTP request history")
-echo "Service: $service"
+echo "Service ID: $service"
 ```
 
-![Vim keys, paging and searching descriptions](assets/advanced-selection.gif)
+![Finding a service by its description](assets/cli-descriptions.gif)
 
 Use `--no-summary` to remove a prompt from the screen once it is answered:
 
 ```bash
-repository=$(choisir select --prompt Repository --no-summary \
-  --help-text "An intermediate choice, without an accepted-answer summary" --delimiter : \
-  work:Work:"Shared repository" personal:Personal:"Private workspace")
-
-checks=$(choisir multi-select --prompt Checks --no-summary \
-  --help-text "Choose at least one; type to filter" \
-  --search typeahead --min 1 --max 2 --counter footer --delimiter : \
-  fmt:Formatting:"Check source layout" \
-  clippy:Lint:"Check code quality" \
-  test:Tests:"Run the test suite")
-
+repository=$(choisir select --prompt Repository --no-summary work personal)
+checks=$(choisir multi-select --prompt Checks --no-summary --min 1 fmt clippy test)
 echo "Repository: $repository; checks:" $checks
 ```
 
-![Two prompts that leave no summary, followed by the script output](assets/selection-reporting.gif)
+![Two prompts that leave no summary, followed by the script output](assets/cli-no-summary.gif)
 
 ### Describe choices with JSON
 
@@ -269,7 +254,7 @@ action=$(choisir select --prompt "Writable source" --input-format json <<'JSON'
 [
   {"value": "Skip", "shortcut": "s"},
   {"value": "Absorb", "description": "Apply the incoming changes", "shortcut": "a"},
-  {"value": "Diff", "description": "Inspect changes without applying them", "shortcut": "d"}
+  {"value": "Diff", "description": "Preview the incoming changes", "shortcut": "d"}
 ]
 JSON
 )
@@ -278,14 +263,14 @@ echo "Action: $action"
 action=$(choisir select --prompt "Read-only source" --input-format json <<'JSON'
 [
   {"value": "Skip", "shortcut": "s"},
-  {"value": "Diff", "description": "Inspect changes without applying them", "shortcut": "d"}
+  {"value": "Diff", "description": "Preview the incoming changes", "shortcut": "d"}
 ]
 JSON
 )
 echo "Action: $action"
 ```
 
-![Choosing actions with their shortcut keys](assets/item-shortcuts.gif)
+![Choosing actions with their shortcut keys](assets/cli-shortcuts.gif)
 
 ### Show a spinner
 

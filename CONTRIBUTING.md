@@ -381,17 +381,27 @@ mise run demo constraints     # Build, validate tapes and regenerate one GIF
 Demo names are `select`, `select-fuzzy`, `multi-select`, `constraints`, `minimal-theme`, `dialoguer-prompts`, `inline-confirm`,
 `prompt-layouts`, `layout-constraints`, `description-layouts`, `described-multi-select`, `input-ghost`,
 `input-validation`, `input-layouts`, `input-constraints`, `item-shortcuts`, `advanced-selection`, `selection-reporting`,
-`display-text`, `progress-session`, `password`, `spin` and `progress`.
+`display-text` and `progress-session` for the library, and `cli-input`, `cli-confirm`, `cli-select`, `cli-select-fuzzy`,
+`cli-multi-select`, `cli-constraints`, `cli-selected`, `cli-vim`, `cli-pages`, `cli-descriptions`, `cli-no-summary`,
+`cli-shortcuts`, `password`, `spin` and `progress` for the command-line tool.
 Both recording tasks build the `choisir` command and all examples, with all features enabled, before recording. Use
 `mise run examples:build` to build examples on their own, and `mise run example <name>` to run any example
 interactively; `mise run example --help` lists the available names.
 Bulk regeneration stops at the first failed recording and returns its failure status.
 
-The tapes launch prebuilt native debug examples from `target/debug/examples`, or `target/debug/choisir`, use fixed
-90-column, 18-row terminals, and hide shell setup. If using a custom Cargo target directory or cross-compilation target,
-adjust the tape's executable path to match the build output.
+The tapes use fixed 90-column, 18-row terminals and hide shell setup. Each one first loads `docs/vhs/setup.bash`, so that
+readers view the commands they would type instead of build paths:
+
+- `choisir` runs `target/debug/choisir`, even when another version is installed.
+- `mise example <name>` runs the prebuilt `target/debug/examples/<name>`, without the output of a build.
+
+If using a custom Cargo target directory or cross-compilation target, adjust the paths in `docs/vhs/setup.bash` to match
+the build output.
+
+In a tape, `Wait` must match text that only the prompt displays, such as `/Destination ›/`. The command stays on screen,
+so a pattern that also matches the command does not wait for the prompt.
+
 Output GIFs live in `docs/assets/` and are referenced directly by the README and `docs/cli.md`.
-The shell snippets in `docs/cli.md` reproduce some of these recordings, so update them when a tape or its example
-changes. Review the generated images whenever changing interaction or rendering. If browser discovery fails, set
-`VHS_BROWSER_PATH` to your
-Chromium executable. Do not add VHS to normal builds or required CI.
+The `cli-*`, `password`, `spin` and `progress` tapes run the shell snippets of `docs/cli.md`: update both together.
+Review the generated images whenever changing interaction or rendering. If browser discovery fails, set
+`VHS_BROWSER_PATH` to your Chromium executable. Do not add VHS to normal builds or required CI.

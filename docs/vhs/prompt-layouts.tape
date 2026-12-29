@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type "target/debug/examples/prompt_layouts"
+Type "mise example prompt_layouts"
 Enter
 Wait+Screen /Inline help/
 Show
