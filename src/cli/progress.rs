@@ -22,7 +22,7 @@ pub fn run(args: ProgressArgs) -> Result<i32, Failure> {
     let (bar, template) = match args.total {
         Some(total) => (
             ProgressBar::new(total),
-            "{prefix}[{bar:30.green}] {pos}/{len} {wide_msg:.dim}",
+            "{prefix}{bar:40.green/blue} {pos}/{len} {wide_msg:.dim}",
         ),
         None => (
             ProgressBar::new_spinner(),
@@ -38,7 +38,8 @@ pub fn run(args: ProgressArgs) -> Result<i32, Failure> {
         .with_style(
             ProgressStyle::with_template(template)
                 .expect("valid template")
-                .progress_chars("━╸ "),
+                // The remainder differs by shape too, so the position stays readable without color.
+                .progress_chars("━╸┅"),
         )
         .with_prefix(title);
     bar.tick();

@@ -34,6 +34,8 @@ struct Answer {
     code: i32,
     stdout: String,
     screen: String,
+    // The screen with its escape codes, for what only colors show.
+    raw: String,
     modes: String,
 }
 
@@ -130,6 +132,7 @@ impl Terminal {
             code: read("code").trim().parse().unwrap(),
             stdout: read("out"),
             screen: self.screen(),
+            raw: String::from_utf8_lossy(&self.screen.lock().unwrap()).into_owned(),
             modes: read("modes"),
         };
         std::fs::remove_dir_all(&self.directory).unwrap();
@@ -305,8 +308,18 @@ fn ctrl_c_stops_the_command_spin_runs() {
 
 #[test]
 fn progress_draws_on_stderr() {
-    let answer =
-        terminal("printf '1 one\\n+1 two\\n' | choisir progress --title Copy --total 4").end();
+    // A developer's or CI runner's NO_COLOR would hide the colors checked below.
+    let answer = terminal(
+        "unset NO_COLOR; printf '1 one\\n+1 two\\n' | choisir progress --title Copy --total 4",
+    )
+    .end();
     answer.is(0, "");
     assert!(answer.screen.contains("2/4 two"), "{}", answer.screen);
+    // Halfway: a green completed part with its head, then a blue dashed remainder.
+    let bar = format!(
+        "\x1b[32m{}╸\x1b[34m{}\x1b[0m",
+        "━".repeat(20),
+        "┅".repeat(19)
+    );
+    assert!(answer.raw.contains(&bar), "{:?}", answer.raw);
 }
