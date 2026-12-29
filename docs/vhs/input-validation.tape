@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type "target/debug/examples/input_help"
+Type "mise example input_help"
 Enter
 Wait+Screen /Crate name/
 Show

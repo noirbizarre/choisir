@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type "target/debug/examples/multi_select_invert"
+Type "mise example multi_select_invert"
 Enter
 Wait+Screen /Files/
 Show

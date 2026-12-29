@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type "target/debug/examples/select_item_shortcuts"
+Type "mise example select_item_shortcuts"
 Enter
 Wait+Screen /Writable source/
 Show

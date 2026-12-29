@@ -10,10 +10,15 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type `for step in {1..20}; do sleep 0.2; echo "+1 photo-$step.jpg"; done | target/debug/choisir progress --title Resizing --total 20`
-Hide
+Type@20ms `for step in {1..20}; do`
+Enter
+Type@20ms `  sleep 0.2`
+Enter
+Type@20ms `  echo "+1 photo-$step.jpg"`
+Enter
+Type@20ms `done | choisir progress --title Resizing --total 20`
 Enter
 Show
 Sleep 5s

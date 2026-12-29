@@ -991,7 +991,8 @@ and, when enabled, the counter turn green.
 
 ## Visual documentation
 
-The GIFs record the actual Cargo examples using deterministic
+The GIFs in this README record the actual Cargo examples, and those in the
+[command-line tool guide](docs/cli.md) record the `choisir` command, using deterministic
 [VHS tapes](docs/vhs). VHS is optional and is not needed for builds or tests.
 Run `mise run demos` to regenerate all GIFs, or `mise run demo constraints` to regenerate one.
 mise provides VHS as a task-local tool.

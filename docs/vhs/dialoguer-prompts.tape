@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type "target/debug/examples/dialoguer_prompts"
+Type "mise example dialoguer_prompts"
 Enter
 Wait+Screen /Service name/
 Show

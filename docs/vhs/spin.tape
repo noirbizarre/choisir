@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type `target/debug/choisir spin --title "Installing dependencies" -- sleep 3`
+Type `choisir spin --title "Installing dependencies" -- sleep 3`
 Show
 Enter
 Sleep 4s

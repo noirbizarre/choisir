@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type "target/debug/examples/input_basic"
+Type "mise example input_basic"
 Enter
 Wait+Screen /GitHub owner/
 Show

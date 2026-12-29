@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type "target/debug/examples/input_constraints"
+Type "mise example input_constraints"
 Enter
 Wait+Screen /Project name/
 Show
@@ -38,7 +38,7 @@ Enter
 Wait+Screen /Port: 8081/
 Sleep 1s
 Hide
-Type "target/debug/examples/input_pattern"
+Type "mise example input_pattern"
 Enter
 Wait+Screen /Crate identifier/
 Show

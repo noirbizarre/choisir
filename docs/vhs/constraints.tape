@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type "target/debug/examples/multi_select_constraints"
+Type "mise example multi_select_constraints"
 Enter
 Wait+Screen /Enable services/
 Show

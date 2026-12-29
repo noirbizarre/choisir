@@ -10,9 +10,9 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type "target/debug/examples/select_vim"
+Type "mise example select_vim"
 Enter
 Wait+Screen /Vim navigation/
 Show
@@ -31,7 +31,7 @@ Sleep 700ms
 Hide
 Type "clear"
 Enter
-Type "target/debug/examples/multi_select_pages"
+Type "mise example multi_select_pages"
 Enter
 Wait+Screen /PgUp/
 Show
@@ -51,7 +51,7 @@ Sleep 700ms
 Hide
 Type "clear"
 Enter
-Type "target/debug/examples/select_search_fields"
+Type "mise example select_search_fields"
 Enter
 Wait+Screen /Search labels or descriptions/
 Show

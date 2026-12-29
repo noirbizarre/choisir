@@ -10,11 +10,11 @@ Set Framerate 10
 Set CursorBlink false
 Env PS1 "$ "
 Hide
-Type "clear"
+Type "source docs/vhs/setup.bash; clear"
 Enter
-Type `token=$(target/debug/choisir password --prompt "API token")`
+Type `token=$(choisir password --prompt "API token")`
 Enter
-Wait+Screen /API token/
+Wait+Screen /API token ›/
 Show
 Sleep 1s
 Type "s3cret-token"
@@ -22,15 +22,21 @@ Sleep 700ms
 Enter
 Sleep 1s
 Hide
-Type `password=$(target/debug/choisir password --prompt "New password" --confirm)`
+Type `password=$(choisir password --prompt "New password" --confirm)`
 Enter
-Wait+Screen /New password/
+Wait+Screen /New password ›/
 Show
 Sleep 1s
 Type "hunter2"
 Enter
-Wait+Screen /Repeat password/
+Wait+Screen /Repeat password ›/
 Sleep 1s
 Type "hunter2"
 Enter
+Sleep 1500ms
+Hide
+Type@20ms `echo "Secrets received"`
+Enter
+Wait+Screen /(?m)^Secrets received/
+Show
 Sleep 1500ms
