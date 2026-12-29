@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1](https://github.com/noirbizarre/choisir/compare/0.5.0..0.5.1) - 2026-12-29
+
+### 🐛 Bug Fixes
+
+- **cli** Show key hints only when a prompt has extra keys ([#24](https://github.com/noirbizarre/choisir/issues/24)) - ([e8cb4f5](https://github.com/noirbizarre/choisir/commit/e8cb4f56aee0b68a5efc008de64846c3e22ec1f6))
+
+### 📚 Documentation
+
+- Record the command-line tool demos and hide build paths ([#27](https://github.com/noirbizarre/choisir/issues/27)) - ([b72cecb](https://github.com/noirbizarre/choisir/commit/b72cecb3f091846fa4900293386b2f6885bcaada))
+
+### 🎨 Style
+
+- **cli** Show progress as a green line followed by a blue dashed line ([#25](https://github.com/noirbizarre/choisir/issues/25)) - ([eb64e04](https://github.com/noirbizarre/choisir/commit/eb64e04b11cafd91fefb2994c14db8badc9e063b))
+- **theme** Show ••• for an accepted password ([#26](https://github.com/noirbizarre/choisir/issues/26)) - ([6cb9bd5](https://github.com/noirbizarre/choisir/commit/6cb9bd51bfed12d832d1fe002a2d0bad122c5f93))
+
+### 🔧 CI
+
+- **release** Ignore the stage directory so cargo publish can run ([#22](https://github.com/noirbizarre/choisir/issues/22)) - ([1eb9b10](https://github.com/noirbizarre/choisir/commit/1eb9b106ee80f0217571724e2cb4e3e9d6dad4ec))
+
 ## [0.5.0](https://github.com/noirbizarre/choisir/compare/0.4.0..0.5.0) - 2026-12-28
 
 ### 💫 Features
