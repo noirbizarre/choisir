@@ -76,7 +76,8 @@ token=$(choisir password --prompt "API token")
 password=$(choisir password --prompt "New password" --confirm)
 ```
 
-The secret is not displayed. It is written to stdout, so always capture it.
+The secret is not displayed: the answered prompt shows `•••`, whatever its length.
+It is written to stdout, so always capture it.
 
 The secret stays hidden while the user types, and `--confirm` asks for it a second time:
 

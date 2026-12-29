@@ -175,6 +175,16 @@ impl Theme for MinimalTheme {
         self.format_select_prompt_selection(f, prompt, selection)
     }
 
+    // Fixed width, so the summary never reveals how long the secret is.
+    #[cfg(feature = "dialoguer-password")]
+    fn format_password_prompt_selection(
+        &self,
+        f: &mut dyn fmt::Write,
+        prompt: &str,
+    ) -> fmt::Result {
+        self.format_input_prompt_selection(f, prompt, "•••")
+    }
+
     fn format_confirm_prompt(
         &self,
         f: &mut dyn fmt::Write,
@@ -477,6 +487,23 @@ mod tests {
         assert_eq!(
             output,
             format!("{question} \x1b[34m·\x1b[0m \x1b[32mvalue\x1b[0m")
+        );
+    }
+
+    #[cfg(feature = "dialoguer-password")]
+    #[test]
+    fn an_accepted_password_is_summarized_as_three_green_bullets() {
+        let theme = forced();
+        let mut output = String::new();
+        theme
+            .format_password_prompt_selection(&mut output, "Token")
+            .unwrap();
+        assert_eq!(
+            output,
+            format!(
+                "{} \x1b[34m·\x1b[0m \x1b[32m•••\x1b[0m",
+                theme.prompt_style.apply_to("Token")
+            )
         );
     }
 

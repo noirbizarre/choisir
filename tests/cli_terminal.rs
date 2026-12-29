@@ -294,6 +294,7 @@ fn a_password_is_never_displayed() {
         .end_after_repeat();
     answer.is(0, "s3cret\n");
     assert!(!answer.screen.contains("s3cret"), "{}", answer.screen);
+    assert!(answer.screen.contains("•••"), "{}", answer.screen);
 }
 
 impl Terminal {
