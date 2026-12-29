@@ -241,6 +241,37 @@ fn confirm_answers_through_the_exit_code() {
 }
 
 #[test]
+fn key_hints_are_shown_only_for_prompts_with_extra_keys() {
+    let shortcut = r#"echo '[{"value": "a", "shortcut": "x"}]' | choisir select --prompt Q --input-format json"#;
+    for (line, shown) in [
+        ("choisir input --prompt Q", false),
+        ("choisir confirm Q", false),
+        ("choisir select --prompt Q a b", false),
+        (
+            "choisir select --prompt Q --vim --search typeahead a b",
+            false,
+        ),
+        ("choisir select --prompt Q --vim a b", true),
+        ("choisir select --prompt Q --pages a b", true),
+        (shortcut, true),
+        ("choisir multi-select --prompt Q a b", true),
+        ("choisir input --prompt Q --show-keys", true),
+        ("choisir confirm Q --show-keys", true),
+        ("choisir select --prompt Q --show-keys a b", true),
+        ("choisir multi-select --prompt Q --hide-keys a b", false),
+    ] {
+        // The hints are drawn with the question, so they are on screen before the answer.
+        let answer = terminal(line).on("Q", CTRL_C).end();
+        assert_eq!(
+            answer.screen.contains("Enter "),
+            shown,
+            "{line}:\n{}",
+            answer.screen
+        );
+    }
+}
+
+#[test]
 fn cancelling_writes_no_result_and_no_error() {
     for keys in [ESCAPE, CTRL_C] {
         let answer = terminal("choisir select --prompt Env a b")

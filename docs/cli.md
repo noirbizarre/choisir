@@ -42,6 +42,15 @@ capture an answer while the user views the prompt. Do not redirect stderr when p
 
 `choisir <command> --help` lists every option.
 
+### Key hints
+
+The list of available keys is shown below a prompt only when it has keys beyond Enter, Escape and the arrows:
+
+- `multi-select`, for Space and Ctrl+A.
+- `select` with choice shortcuts, `--pages`, or `--vim` while search is off.
+
+`input`, `confirm` and other `select` prompts show no key list. Use `--show-keys` or `--hide-keys` to override this.
+
 ### Ask for text or a number
 
 ```bash
