@@ -42,7 +42,8 @@ checks is a comment, and it will be violated.
     — enforced by `tests/testing_api.rs` and shared selection/Input session tests; the public API is feature-gated.
 14. **Application lifecycle guards acquire after preflight and release after reporting/cleanup attempts exactly once**
     — enforced by `src/lifecycle/tests.rs` and `tests/lifecycle_api.rs`, including errors, nesting and unwinding.
-15. **The library never depends on what only the binary needs** — enforced by `mise run lint:deps`, also in CI.
+15. **The library never depends on what only the binary needs, and the binary never on `miette/fancy` or `owo-colors`**
+    — enforced by `mise run lint:deps`, also in CI.
 16. **The binary writes only results to stdout, keeps its documented exit codes and restores the terminal on Ctrl+C**
     — enforced by `tests/cli.rs`, `src/cli/failure.rs` and the real-terminal tests in `tests/cli_terminal.rs`.
 
