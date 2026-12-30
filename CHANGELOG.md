@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2](https://github.com/noirbizarre/choisir/compare/0.5.1..0.5.2) - 2026-12-30
+
+### 🏗️ Build
+
+- **cli** Render errors with miette-console instead of miette's fancy feature ([#28](https://github.com/noirbizarre/choisir/issues/28)) - ([70284c4](https://github.com/noirbizarre/choisir/commit/70284c496b8d429537c60a959bcc8c0877ad0871))
+
 ## [0.5.1](https://github.com/noirbizarre/choisir/compare/0.5.0..0.5.1) - 2026-12-29
 
 ### 🐛 Bug Fixes
