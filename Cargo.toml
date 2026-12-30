@@ -98,9 +98,9 @@ strip = true
 
 [dependencies]
 # Errors & diagnostics. `thiserror` for typed errors inside the library,
-# `miette` to render them at the binary edge.
+# `miette` so that a caller can render them as it likes.
 thiserror = "2"
-# `fancy` is the binary's terminal rendering: the `cli` feature turns it on.
+# Never `fancy`: it styles with `owo-colors`, next to the `console` used everywhere else.
 miette = "7"
 
 dialoguer = { version = "0.12", default-features = false }
@@ -116,6 +116,8 @@ fuzzy-matcher = { version = "0.3.7", optional = true }
 clap = { version = "4", features = ["derive", "wrap_help"], optional = true }
 ctrlc = { version = "3", optional = true }
 indicatif = { version = "0.18", optional = true }
+# Renders the binary's errors with `console` styles.
+miette-console = { version = "0.1", optional = true }
 serde_json = { version = "1", features = ["preserve_order"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
@@ -129,11 +131,11 @@ cli = [
   "dep:clap",
   "dep:ctrlc",
   "dep:indicatif",
+  "dep:miette-console",
   "dep:rustix",
   "dep:serde_json",
   "dialoguer-password",
   "fuzzy",
-  "miette/fancy",
   "regex",
 ]
 fuzzy = ["dep:frizbee"]

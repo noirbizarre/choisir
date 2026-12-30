@@ -24,12 +24,35 @@ fn fails(arguments: &[&str], input: &str, code: i32, message: &str) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(code), "{stderr}");
     assert!(output.stdout.is_empty(), "a failure wrote a result");
-    // miette wraps long messages to the terminal width.
+    // Reports wrap long messages, at 80 columns without a terminal.
     let words: Vec<_> = stderr
         .split_whitespace()
         .filter(|word| *word != "│")
         .collect();
     assert!(words.join(" ").contains(message), "{stderr}");
+}
+
+#[test]
+fn a_redirected_failure_is_a_complete_report_without_terminal_sequences() {
+    let output = Command::new(env!("CARGO_BIN_EXE_choisir"))
+        .args(["spin", "--", "choisir-does-not-exist"])
+        // Developers and CI runners set these, and both color redirected output.
+        .env_remove("FORCE_COLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .env_remove("NO_GRAPHICS")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!stderr.contains('\u{1b}'), "{stderr:?}");
+    assert!(stderr.starts_with("choisir::cli::spawn\n"), "{stderr}");
+    // The cause itself is worded by the operating system.
+    for part in [
+        "× could not run `choisir-does-not-exist`\n",
+        "╰─▶ ",
+        "help: Check the command name",
+    ] {
+        assert!(stderr.contains(part), "{part:?} is missing: {stderr}");
+    }
 }
 
 #[test]
