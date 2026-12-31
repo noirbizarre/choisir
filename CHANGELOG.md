@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0](https://github.com/noirbizarre/choisir/compare/0.5.2..0.6.0) - 2026-12-31
+
+### 💫 Features
+
+- **cli** Decide when output is colored with console-colors ([#31](https://github.com/noirbizarre/choisir/issues/31)) - ([18b94ad](https://github.com/noirbizarre/choisir/commit/18b94ad6c7b883365223cb71df83097a5cd99288))
+
 ## [0.5.2](https://github.com/noirbizarre/choisir/compare/0.5.1..0.5.2) - 2026-12-30
 
 ### 🏗️ Build
