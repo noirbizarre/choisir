@@ -20,6 +20,8 @@ const UP: &str = "\x1b[A";
 const DOWN: &str = "\x1b[B";
 const CTRL_C: &str = "\x03";
 const ESCAPE: &str = "\x1b";
+// Developers and CI runners set these, which would change the colors a test checks.
+const UNSET_COLORS: &str = "unset NO_COLOR FORCE_COLOR CLICOLOR CLICOLOR_FORCE";
 
 struct Terminal {
     directory: PathBuf,
@@ -339,11 +341,44 @@ fn ctrl_c_stops_the_command_spin_runs() {
 }
 
 #[test]
+fn color_variables_decide_whether_prompts_are_colored() {
+    for (variables, colored) in [
+        ("", true),
+        ("NO_COLOR=", true),
+        ("CLICOLOR=0", false),
+        ("CLICOLOR=0 FORCE_COLOR=1", true),
+        ("NO_COLOR=1 FORCE_COLOR=1 CLICOLOR_FORCE=1", false),
+    ] {
+        // Exported, because assignments before a shell function are not portable.
+        let answer = terminal(&format!(
+            "{UNSET_COLORS}; export CHOISIR {variables}; choisir input --prompt Name"
+        ))
+        .on("Name", "Ada\r")
+        .end();
+        answer.is(0, "Ada\n");
+        // The blue separator: cursor movements are written with or without colors.
+        assert_eq!(
+            answer.raw.contains("\x1b[34m›"),
+            colored,
+            "{variables:?}: {:?}",
+            answer.raw
+        );
+    }
+}
+
+#[test]
+fn redirected_help_is_plain_even_when_stderr_is_a_terminal() {
+    let answer = terminal(&format!("{UNSET_COLORS}; choisir --help")).end();
+    assert_eq!(answer.code, 0);
+    assert!(answer.stdout.contains("Usage:"), "{}", answer.stdout);
+    assert!(!answer.stdout.contains('\x1b'), "{:?}", answer.stdout);
+}
+
+#[test]
 fn progress_draws_on_stderr() {
-    // A developer's or CI runner's NO_COLOR would hide the colors checked below.
-    let answer = terminal(
-        "unset NO_COLOR; printf '1 one\\n+1 two\\n' | choisir progress --title Copy --total 4",
-    )
+    let answer = terminal(&format!(
+        "{UNSET_COLORS}; printf '1 one\\n+1 two\\n' | choisir progress --title Copy --total 4"
+    ))
     .end();
     answer.is(0, "");
     assert!(answer.screen.contains("2/4 two"), "{}", answer.screen);

@@ -32,16 +32,69 @@ fn fails(arguments: &[&str], input: &str, code: i32, message: &str) {
     assert!(words.join(" ").contains(message), "{stderr}");
 }
 
+/// Run with these color variables only: developers and CI runners set their own.
+fn with_colors(arguments: &[&str], variables: &[(&str, &str)]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_choisir"));
+    for name in [
+        "NO_COLOR",
+        "FORCE_COLOR",
+        "CLICOLOR",
+        "CLICOLOR_FORCE",
+        "NO_GRAPHICS",
+    ] {
+        command.env_remove(name);
+    }
+    command
+        .args(arguments)
+        .envs(variables.iter().copied())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn color_variables_apply_equally_to_help_argument_errors_and_reports() {
+    for (variables, colored) in [
+        (&[][..], false),
+        (&[("FORCE_COLOR", "1")], true),
+        (&[("FORCE_COLOR", "0")], false),
+        (&[("CLICOLOR_FORCE", "1")], true),
+        (&[("NO_COLOR", ""), ("FORCE_COLOR", "1")], true),
+        (
+            &[
+                ("NO_COLOR", "1"),
+                ("FORCE_COLOR", "1"),
+                ("CLICOLOR_FORCE", "1"),
+            ],
+            false,
+        ),
+    ] {
+        for (arguments, code) in [
+            (&["--help"][..], 0),
+            (&["select", "--help"], 0),
+            (&["select", "--unknown"], 2),
+            (&["spin", "--", "choisir-does-not-exist"], 127),
+        ] {
+            let output = with_colors(arguments, variables);
+            assert_eq!(output.status.code(), Some(code), "{arguments:?}");
+            let (written, other) = if code == 0 {
+                (output.stdout, output.stderr)
+            } else {
+                (output.stderr, output.stdout)
+            };
+            assert!(other.is_empty(), "{arguments:?} wrote to both streams");
+            assert!(!written.is_empty(), "{arguments:?} wrote nothing");
+            assert_eq!(
+                written.contains(&b'\x1b'),
+                colored,
+                "{arguments:?} with {variables:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_redirected_failure_is_a_complete_report_without_terminal_sequences() {
-    let output = Command::new(env!("CARGO_BIN_EXE_choisir"))
-        .args(["spin", "--", "choisir-does-not-exist"])
-        // Developers and CI runners set these, and both color redirected output.
-        .env_remove("FORCE_COLOR")
-        .env_remove("CLICOLOR_FORCE")
-        .env_remove("NO_GRAPHICS")
-        .output()
-        .unwrap();
+    let output = with_colors(&["spin", "--", "choisir-does-not-exist"], &[]);
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(!stderr.contains('\u{1b}'), "{stderr:?}");
     assert!(stderr.starts_with("choisir::cli::spawn\n"), "{stderr}");

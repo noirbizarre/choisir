@@ -118,6 +118,7 @@ version = "0.5.1"
 dependencies = [
  "clap",
  "console",
+ "console-colors",
  "ctrlc",
  "dialoguer",
  "frizbee",
@@ -191,6 +192,12 @@ dependencies = [
  "unicode-width 0.2.3",
  "windows-link 0.101.0",
 ]
+
+[[package]]
+name = "console-colors"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7bd3e0801461853e9f710b861cb5fd901d61f7284c950308f2714ce6a97bfdf5"
 
 [[package]]
 name = "ctrlc"
@@ -415,11 +422,12 @@ dependencies = [
 
 [[package]]
 name = "miette-console"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c72279e8afe36503bdd9f775a02fa754790f25eb19186e0f82fcf94f1b451bf"
+checksum = "cf8d4a504ca09d4803100132d31739a1988911a4e2772d08d6304ae2db271f7d"
 dependencies = [
  "console",
+ "console-colors",
  "miette",
  "supports-hyperlinks",
  "supports-unicode",

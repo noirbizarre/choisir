@@ -10,4 +10,4 @@ mise() { "target/debug/examples/$2"; }
 PS2=""
 
 # Inherited color settings would otherwise change the recorded styles, or remove them.
-unset NO_COLOR CLICOLOR CLICOLOR_FORCE
+unset NO_COLOR FORCE_COLOR CLICOLOR CLICOLOR_FORCE

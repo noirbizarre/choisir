@@ -2,17 +2,18 @@
 
 mod cli;
 
-use clap::Parser;
-use cli::failure::Failure;
+use cli::{colors, failure::Failure};
 use miette_console::{Backticks, ConsoleHandler};
 
 fn main() {
+    // Before anything is written, so that no output follows the detection of `console` itself.
+    colors::apply();
     // Fails only if a handler is already installed, and nothing creates a report before this.
     let _ = ConsoleHandler::builder()
         .formatter(Backticks)
         .build()
         .install();
-    let code = cli::run(cli::Cli::parse()).unwrap_or_else(|failure| {
+    let code = cli::run(colors::parse()).unwrap_or_else(|failure| {
         let code = failure.exit_code();
         // Cancelling is an answer, not a problem to explain: the exit code reports it.
         if !matches!(failure, Failure::Cancelled) {
