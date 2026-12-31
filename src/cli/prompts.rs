@@ -143,7 +143,7 @@ where
     if let Some(initial) = args.initial {
         input = input.with_initial_text(initial);
     }
-    interrupt::restore_terminal()?;
+    interrupt::restore_after_prompt()?;
     let answer = input
         .with_prompt(args.prompt)
         .with_help(args.presentation.help())
@@ -164,7 +164,7 @@ pub fn password(args: PasswordArgs) -> Result<i32, Failure> {
     if args.confirm {
         password = password.with_confirmation(args.confirm_prompt, "The answers differ");
     }
-    interrupt::restore_terminal()?;
+    interrupt::restore_after_prompt()?;
     output::line(&password.interact()?)?;
     Ok(0)
 }
@@ -184,7 +184,7 @@ pub fn confirm(args: ConfirmArgs) -> Result<i32, Failure> {
     if let Some(default) = args.default {
         confirm = confirm.default(matches!(default, Answer::Yes));
     }
-    interrupt::restore_terminal()?;
+    interrupt::restore_after_prompt()?;
     // The optional variant, because the strict one ignores Escape.
     let accepted = confirm.interact_opt()?.ok_or(Failure::Cancelled)?;
     Ok(i32::from(!accepted))
@@ -272,7 +272,7 @@ pub fn select(args: SelectArgs) -> Result<i32, Failure> {
     if args.inline {
         select = select.inline();
     }
-    interrupt::restore_terminal()?;
+    interrupt::restore_after_prompt()?;
     let value = configure!(select, args.choices, extra_keys).interact()?;
     output::one(args.choices.output_format, &value)?;
     Ok(0)
@@ -328,7 +328,7 @@ pub fn multi_select(args: MultiSelectArgs) -> Result<i32, Failure> {
     if let Some(maximum) = args.max {
         select = select.max(maximum);
     }
-    interrupt::restore_terminal()?;
+    interrupt::restore_after_prompt()?;
     // Space and Ctrl+A cannot be guessed.
     let values = configure!(select, args.choices, true).interact()?;
     output::many(args.choices.output_format, values)?;
