@@ -216,7 +216,7 @@ description = "Check that the library stays free of optional crates, and the bin
 # Cargo has no lint for this, and one missing `optional = true` would make every library user compile the CLI.
 run = '''
 tree="$(cargo tree --locked --no-default-features -e normal --prefix none)"
-if echo "$tree" | grep -E '^(clap|ctrlc|frizbee|fuzzy-matcher|indicatif|miette-console|regex|rustix|serde_json) '; then
+if echo "$tree" | grep -E '^(clap|console-colors|ctrlc|frizbee|fuzzy-matcher|indicatif|miette-console|regex|rustix|serde_json) '; then
   echo 'The library must not depend on the crates above.' >&2
   exit 1
 fi

@@ -6,12 +6,31 @@
 
 use super::failure::{CANCELLED, Failure};
 use console::Term;
+use std::{thread, time::Duration};
 
-/// End with the cancelled exit code, leaving the terminal as it was found.
+/// Far longer than a prompt takes to change the terminal modes, and too short to notice.
+const SETTLE: Duration = Duration::from_millis(50);
+
+/// End a prompt with the cancelled exit code, leaving the terminal as it was found.
+pub fn restore_after_prompt() -> Result<(), Failure> {
+    // A prompt is drawn before it changes the modes. Restoring them in between would
+    // let the main thread turn echo off afterwards, and the process end that way.
+    restore_after(SETTLE)
+}
+
+/// End with the cancelled exit code, for output that never changes the terminal modes.
+///
+/// Without waiting: Ctrl+C also ends the command writing the updates, and the main
+/// thread could then report success first.
 pub fn restore_terminal() -> Result<(), Failure> {
+    restore_after(Duration::ZERO)
+}
+
+fn restore_after(delay: Duration) -> Result<(), Failure> {
     #[cfg(unix)]
     let saved = saved::Modes::capture();
     handle(move || {
+        thread::sleep(delay);
         #[cfg(unix)]
         if let Some(saved) = &saved {
             saved.restore();

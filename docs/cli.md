@@ -38,6 +38,19 @@ capture an answer while the user views the prompt. Do not redirect stderr when p
 - `spin` returns the exit code of the command it runs. It returns 127 when the command is not found, and 126 when
   the command cannot be started.
 
+## Colors
+
+Prompts, progress, help and errors are colored in a terminal that supports colors. Environment variables change this.
+The first matching rule applies, and an empty variable is ignored:
+
+1. `NO_COLOR` turns colors off, whatever its value.
+2. `FORCE_COLOR` turns colors on, even when the output is redirected. `0` and `false` turn them off.
+3. `CLICOLOR_FORCE` turns colors on, even when the output is redirected, unless it is `0`.
+4. `CLICOLOR=0` turns colors off.
+
+Results written to stdout are never colored. The
+[`console-colors` rules](https://github.com/noirbizarre/console-colors/blob/0.2.1/README.md#precedence) list every case.
+
 ## Commands
 
 `choisir <command> --help` lists every option.

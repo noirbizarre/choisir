@@ -4,6 +4,7 @@
 //! Everything interactive is drawn on stderr, so stdout only ever carries results.
 
 mod choices;
+pub mod colors;
 pub mod failure;
 mod interrupt;
 mod output;
