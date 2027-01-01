@@ -23,6 +23,7 @@ docs = false
 gh_ship_token_mode = "app"
 homebrew = true
 homebrew_tap = "noirbizarre/homebrew-tap"
+insta = false
 keywords = "cli, menu, prompt, select, fuzzy"
 kind = "library+binary"
 logos = []

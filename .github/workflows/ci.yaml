@@ -27,9 +27,10 @@ env:
   # per test target, so this matters. Scoped to this triple, so it's a no-op on the other platforms.
   CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: lld-link
 
+# Only runs of the same PR share a group; every push to main gets its own.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   lint:
@@ -38,8 +39,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The channel comes from the action ref, not rust-toolchain.toml,
-      # and each job installs the components it needs.
+      # Same channel as rust-toolchain.toml, which rustup obeys over the default
+      # this action sets. A job needing another one must set RUSTUP_TOOLCHAIN.
+      # Each job installs the components it needs.
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -47,8 +49,8 @@ jobs:
       # mold links faster than GNU ld, and clippy still has to link every test/example target it type-checks.
       - uses: rui314/setup-mold@v1
 
-      # Tool versions come from mise.toml + mise.lock, so CI runs exactly
-      # what `mise run default` runs locally. No pinned mise version: an
+      # Tool versions come from mise.toml + mise.lock, so CI uses the same
+      # tool versions as a local run. No pinned mise version: an
       # incompatibility should surface here, not only on a contributor's
       # machine running whatever they already have.
       - uses: jdx/mise-action@v5
@@ -213,6 +215,10 @@ jobs:
       # Compile every target and optional feature on the advertised minimum,
       # without running the test suite again.
       - name: Check
+        env:
+          # rust-toolchain.toml outranks the default toolchain set by the action:
+          # without this, the job silently checks stable instead of the MSRV.
+          RUSTUP_TOOLCHAIN: ${{ steps.msrv.outputs.version }}
         run: mbx check --locked --all-targets --all-features
 
   # Link every target on PRs without paying release optimization/LTO costs.
