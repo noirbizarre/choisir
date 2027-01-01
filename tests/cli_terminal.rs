@@ -367,6 +367,28 @@ fn color_variables_decide_whether_prompts_are_colored() {
 }
 
 #[test]
+fn color_options_decide_whether_prompts_are_colored_but_never_color_results() {
+    for (variable, option, colored) in [
+        ("NO_COLOR=1", "--color", true),
+        ("FORCE_COLOR=1", "--no-color", false),
+    ] {
+        let answer = terminal(&format!(
+            "{UNSET_COLORS}; export {variable}; choisir input {option} --prompt Name"
+        ))
+        .on("Name", "Ada\r")
+        .end();
+        // Compares the whole of stdout, so a colored result fails here.
+        answer.is(0, "Ada\n");
+        assert_eq!(
+            answer.raw.contains("\x1b[34m›"),
+            colored,
+            "{option}: {:?}",
+            answer.raw
+        );
+    }
+}
+
+#[test]
 fn redirected_help_is_plain_even_when_stderr_is_a_terminal() {
     let answer = terminal(&format!("{UNSET_COLORS}; choisir --help")).end();
     assert_eq!(answer.code, 0);

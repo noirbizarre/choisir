@@ -93,6 +93,58 @@ fn color_variables_apply_equally_to_help_argument_errors_and_reports() {
 }
 
 #[test]
+fn color_options_win_over_variables_for_help_argument_errors_and_reports() {
+    for (option, variable, colored) in [
+        ("--color", ("NO_COLOR", "1"), true),
+        ("--no-color", ("FORCE_COLOR", "1"), false),
+    ] {
+        for (arguments, code) in [
+            (&[option, "--help"][..], 0),
+            (&["select", "--help", option], 0),
+            (&[option, "select", "--unknown"], 2),
+            (&["select", "--unknown", option], 2),
+            (&[option, "spin", "--", "choisir-does-not-exist"], 127),
+            (&["spin", option, "--", "choisir-does-not-exist"], 127),
+        ] {
+            let output = with_colors(arguments, &[variable]);
+            assert_eq!(output.status.code(), Some(code), "{arguments:?}");
+            let written = if code == 0 {
+                output.stdout
+            } else {
+                output.stderr
+            };
+            assert!(!written.is_empty(), "{arguments:?} wrote nothing");
+            assert_eq!(written.contains(&b'\x1b'), colored, "{arguments:?}");
+        }
+    }
+}
+
+#[test]
+fn opposite_color_options_are_an_argument_error() {
+    for arguments in [
+        &["--color", "--no-color", "select", "a"][..],
+        &["--color", "select", "--no-color", "a"],
+    ] {
+        let output = with_colors(arguments, &[]);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+        assert!(output.stdout.is_empty(), "{arguments:?}");
+    }
+}
+
+#[test]
+fn color_options_of_the_command_spin_runs_are_left_to_it() {
+    // The failure is reported by choisir, so its colors tell whether it read the option.
+    for arguments in [
+        &["spin", "--", "choisir-does-not-exist", "--color"][..],
+        &["spin", "choisir-does-not-exist", "--color"],
+    ] {
+        let output = with_colors(arguments, &[]);
+        assert_eq!(output.status.code(), Some(127), "{arguments:?}");
+        assert!(!output.stderr.contains(&b'\x1b'), "{arguments:?}");
+    }
+}
+
+#[test]
 fn a_redirected_failure_is_a_complete_report_without_terminal_sequences() {
     let output = with_colors(&["spin", "--", "choisir-does-not-exist"], &[]);
     let stderr = String::from_utf8(output.stderr).unwrap();

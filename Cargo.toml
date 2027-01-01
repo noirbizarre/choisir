@@ -115,12 +115,13 @@ fuzzy-matcher = { version = "0.3.7", optional = true }
 
 # CLI: optional, enabled by the `cli` feature only.
 clap = { version = "4", features = ["derive", "wrap_help"], optional = true }
-# Decides when the binary colors its output. Only an application may set this for the whole process.
-console-colors = { version = "0.2", optional = true }
+# Decides when the binary colors its output, from its options and the environment.
+# Only an application may set this for the whole process.
+console-colors = { version = "0.3", features = ["clap"], optional = true }
 ctrlc = { version = "3", optional = true }
 indicatif = { version = "0.18", optional = true }
 # Renders the binary's errors with `console` styles.
-miette-console = { version = "0.2", optional = true }
+miette-console = { version = "0.3", optional = true }
 serde_json = { version = "1", features = ["preserve_order"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
