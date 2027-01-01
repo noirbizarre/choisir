@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0](https://github.com/noirbizarre/choisir/compare/0.6.0..0.7.0) - 2027-01-01
+
+### 💫 Features
+
+- **cli** Add the --color and --no-color options and color the help - ([870381a](https://github.com/noirbizarre/choisir/commit/870381a4168ae3593d377200708168f6803337b3))
+
+### 🧹 Chores
+
+- **tpl** Update the rust template - ([433169d](https://github.com/noirbizarre/choisir/commit/433169d97c5b044950e9a3e1046c2903749c8900))
+
+### Tpl
+
+- Render rust at main - ([528cc55](https://github.com/noirbizarre/choisir/commit/528cc55c47ecc419ef05ad5da1003cf492d56ff7))
+- Render rust at main - ([ebe88e7](https://github.com/noirbizarre/choisir/commit/ebe88e77383cc542c98f7a41ed78ba646d1da79f))
+- Render rust at main - ([4ed62c1](https://github.com/noirbizarre/choisir/commit/4ed62c1bad3096647a1fdc8290f463132be335af))
+- Render rust at feat/bin-feature - ([404d188](https://github.com/noirbizarre/choisir/commit/404d188137544742199b91e4dc0afa4e9a9b0567))
+- Render rust at feat/bin-feature - ([d611732](https://github.com/noirbizarre/choisir/commit/d611732a82a6aa6e64e795f00850609a6ca9376a))
+
 ## [0.6.0](https://github.com/noirbizarre/choisir/compare/0.5.2..0.6.0) - 2026-12-31
 
 ### 💫 Features
