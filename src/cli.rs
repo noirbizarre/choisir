@@ -12,11 +12,22 @@ mod progress;
 mod prompts;
 mod spin;
 
+use clap::builder::styling::{AnsiColor, Effects, Styles};
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use console_colors::ColorArgs;
 use std::{ffi::OsString, path::PathBuf};
 
+// Palette colors rather than RGB, so that help follows the theme of the terminal.
+const STYLES: Styles = Styles::styled()
+    .header(AnsiColor::Yellow.on_default().effects(Effects::BOLD))
+    .usage(AnsiColor::Yellow.on_default().effects(Effects::BOLD))
+    .literal(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
+    .placeholder(AnsiColor::Magenta.on_default());
+
+// `clap` does not style this text, so the title repeats the header style of `STYLES`.
+// The sequences are removed with the others when help has no color.
 const EXIT_CODES: &str = "\
-Exit codes:
+\x1b[1m\x1b[33mExit codes:\x1b[0m
   0    Accepted, or \"Yes\"
   1    \"No\" from confirm
   2    Invalid arguments, choices or progress updates
@@ -31,8 +42,11 @@ command cannot start.";
 ///
 /// Prompts are drawn on stderr. Results are written to stdout.
 #[derive(Debug, Parser)]
-#[command(name = "choisir", version, about, after_help = EXIT_CODES)]
+#[command(name = "choisir", version, about, after_help = EXIT_CODES, styles = STYLES)]
 pub struct Cli {
+    // Never read: `console_colors::parse` records the choice for every detection.
+    #[command(flatten)]
+    pub color: ColorArgs,
     #[command(subcommand)]
     pub command: Command,
 }

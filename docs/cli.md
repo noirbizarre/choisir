@@ -40,16 +40,20 @@ capture an answer while the user views the prompt. Do not redirect stderr when p
 
 ## Colors
 
-Prompts, progress, help and errors are colored in a terminal that supports colors. Environment variables change this.
-The first matching rule applies, and an empty variable is ignored:
+Prompts, progress, help and errors are colored in a terminal that supports colors. Options and environment variables
+change this. The first matching rule applies, and an empty variable is ignored:
 
-1. `NO_COLOR` turns colors off, whatever its value.
-2. `FORCE_COLOR` turns colors on, even when the output is redirected. `0` and `false` turn them off.
-3. `CLICOLOR_FORCE` turns colors on, even when the output is redirected, unless it is `0`.
-4. `CLICOLOR=0` turns colors off.
+1. `--color` turns colors on, even when the output is redirected. `--no-color` turns them off.
+2. `NO_COLOR` turns colors off, whatever its value.
+3. `FORCE_COLOR` turns colors on, even when the output is redirected. `0` and `false` turn them off.
+4. `CLICOLOR_FORCE` turns colors on, even when the output is redirected, unless it is `0`.
+5. `CLICOLOR=0` turns colors off.
+
+Both options work before or after the command name, and cannot be used together. With `spin`, write them before the
+command to run: `choisir spin --no-color -- ls --color` passes `--color` to `ls`.
 
 Results written to stdout are never colored. The
-[`console-colors` rules](https://github.com/noirbizarre/console-colors/blob/0.2.1/README.md#precedence) list every case.
+[`console-colors` rules](https://github.com/noirbizarre/console-colors/blob/0.3.0/README.md#precedence) list every case.
 
 ## Commands
 
